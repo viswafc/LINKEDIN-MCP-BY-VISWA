@@ -5,7 +5,7 @@
 An independent, chat-first, self-hostable Model Context Protocol (MCP) integration for authorized LinkedIn operations.
 
 **Author:** VISWA AG  
-**Status:** Planning / Phase 0 — no working integration yet.
+**Status:** Phase 1 — Project Foundation & Core Infrastructure implemented on `feat/phase-1-project-foundation` (no LinkedIn OAuth or publishing yet).
 
 ## Vision and objectives
 
@@ -48,41 +48,41 @@ AI clients generate content; the server validates requests, enforces permissions
 
 ## Planned capabilities
 
-| Capability | Scope |
-|---|---|
-| Account connection | OAuth, connection status, permissions, disconnect |
-| Drafts | Create, edit, preview, list and delete |
-| Publishing | Approved text posts; media subject to API access |
-| Scheduling | Persistent jobs, rescheduling, cancellation, timezone handling |
-| Calendar | Upcoming posts and publishing history |
-| Preferences | Tone, hashtags and content preferences |
-| Post management | Retrieve, edit and delete where authorized |
-| Analytics | Real metrics only when permitted |
-| Engagement | Comments and reactions where permitted |
-| Multi-user | Isolated accounts, sessions and audit trails |
+| Capability         | Scope                                                          |
+| ------------------ | -------------------------------------------------------------- |
+| Account connection | OAuth, connection status, permissions, disconnect              |
+| Drafts             | Create, edit, preview, list and delete                         |
+| Publishing         | Approved text posts; media subject to API access               |
+| Scheduling         | Persistent jobs, rescheduling, cancellation, timezone handling |
+| Calendar           | Upcoming posts and publishing history                          |
+| Preferences        | Tone, hashtags and content preferences                         |
+| Post management    | Retrieve, edit and delete where authorized                     |
+| Analytics          | Real metrics only when permitted                               |
+| Engagement         | Comments and reactions where permitted                         |
+| Multi-user         | Isolated accounts, sessions and audit trails                   |
 
 Messaging, connection management, profile editing and unrestricted analytics are not promised. LinkedIn permissions and product approvals determine what is possible. No scraping, password collection or unofficial browser automation.
 
 ## AI compatibility targets
 
-| Client | Proposed integration |
-|---|---|
-| ChatGPT | Remote MCP / Apps SDK, subject to eligibility and distribution approval |
-| Claude | Remote MCP connector |
-| Gemini | MCP-compatible client or function-calling adapter |
-| Cursor / VS Code | MCP client integration |
-| Other agents | MCP or REST/OpenAPI |
+| Client           | Proposed integration                                                    |
+| ---------------- | ----------------------------------------------------------------------- |
+| ChatGPT          | Remote MCP / Apps SDK, subject to eligibility and distribution approval |
+| Claude           | Remote MCP connector                                                    |
+| Gemini           | MCP-compatible client or function-calling adapter                       |
+| Cursor / VS Code | MCP client integration                                                  |
+| Other agents     | MCP or REST/OpenAPI                                                     |
 
 Compatibility must be verified independently for each client. Consumer plans may restrict custom connectors.
 
 ## Proposed MCP tools
 
-| Domain | Tools |
-|---|---|
-| Account | connect_linkedin, get_account_info, check_permissions, disconnect_linkedin |
-| Drafts | create_draft, update_draft, list_drafts, preview_post, delete_draft |
-| Publishing | upload_media, publish_post, delete_post |
-| Scheduling | schedule_post, reschedule_post, cancel_scheduled_post, get_content_calendar |
+| Domain     | Tools                                                                             |
+| ---------- | --------------------------------------------------------------------------------- |
+| Account    | connect_linkedin, get_account_info, check_permissions, disconnect_linkedin        |
+| Drafts     | create_draft, update_draft, list_drafts, preview_post, delete_draft               |
+| Publishing | upload_media, publish_post, delete_post                                           |
+| Scheduling | schedule_post, reschedule_post, cancel_scheduled_post, get_content_calendar       |
 | Management | get_publishing_history, get_post_analytics, get_activity_logs, manage_preferences |
 
 Tool schemas will use validated structured inputs and outputs. Restricted tools will enforce authorization and report unavailable capabilities explicitly.
@@ -105,8 +105,8 @@ TypeScript, Node.js, Express, official MCP TypeScript SDK, Streamable HTTP, REST
 
 ## Development roadmap
 
-- [ ] Phase 0: Verify official LinkedIn API permissions, real publishing feasibility, MCP client eligibility and costs.
-- [ ] Phase 1: Establish repository, architecture, TypeScript foundation and database.
+- [x] Phase 0: Verify official LinkedIn API permissions, real publishing feasibility, MCP client eligibility and costs.
+- [x] Phase 1: Establish repository, architecture, TypeScript foundation and database schema/migrations (live PostgreSQL/Docker verification pending local runtime).
 - [ ] Phase 2: Implement user authentication, LinkedIn OAuth and token storage.
 - [ ] Phase 3: Implement drafts, previews, approvals and verified text publishing.
 - [ ] Phase 4: Implement authenticated remote MCP server and tool discovery.
@@ -141,7 +141,25 @@ Each phase must pass review before the next begins. Unit, integration and end-to
 
 ## Installation and deployment
 
-Not available yet. Setup instructions, environment variables, migrations, Docker configuration and deployment guidance will be added as implementation milestones are completed. Never commit credentials.
+Phase 1 provides a local TypeScript npm workspace monorepo (`apps/api`, `apps/web`, `packages/shared`) with Prisma PostgreSQL schema/migrations, a local-only MCP Streamable HTTP foundation, Docker configuration, and GitHub Actions CI.
+
+Prerequisites: Node.js `>=22.0.0`, npm `>=10.0.0`, and PostgreSQL 16+ (or Docker Desktop).
+
+```bash
+cp .env.example .env
+npm ci
+npm run db:generate
+npm run db:migrate
+npm run dev
+```
+
+Run quality checks across all workspaces:
+
+```bash
+npm run check
+```
+
+See [docs/phase-1/04_LOCAL_SETUP_GUIDE.md](docs/phase-1/04_LOCAL_SETUP_GUIDE.md) for Docker and non-Docker setup instructions. Never commit `.env` or credentials.
 
 ## Contribution and licensing
 
