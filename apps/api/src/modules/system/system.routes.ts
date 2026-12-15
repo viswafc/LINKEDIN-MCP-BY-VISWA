@@ -20,15 +20,16 @@ export function buildSystemInfoPayload(config: AppConfig): SystemInfoResponse {
       implemented: [...INFRASTRUCTURE_CAPABILITIES],
       linkedinIntegration: {
         available: false,
-        oauthConfigured: false,
-        message:
-          "LinkedIn OAuth and publishing are not implemented in Phase 1. Planned for Phases 2–3.",
+        oauthConfigured: config.linkedinConfigured,
+        message: config.linkedinConfigured
+          ? "LinkedIn OAuth is configured. Publishing is planned for Phase 3."
+          : "LinkedIn OAuth is not configured on this server. Publishing is planned for Phase 3.",
       },
     },
     mcp: {
       enabled: config.MCP_ENABLED,
       transport: "streamable-http",
-      mode: "local-development-only",
+      mode: config.MCP_REQUIRE_AUTH ? "authenticated-oauth21" : "local-development-only",
     },
     timestamp: new Date().toISOString(),
   };

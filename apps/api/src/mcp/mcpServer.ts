@@ -4,6 +4,8 @@ import {
   APP_NAME,
   APP_VERSION,
   CURRENT_PHASE,
+  LinkedAccountPermissionsSchema,
+  LinkedAccountSummarySchema,
   ServiceStatusToolOutputSchema,
   SystemInfoResponseSchema,
   type ServiceStatusToolOutput,
@@ -12,6 +14,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import type { AppConfig } from "../config/env.js";
 import type { DatabaseClient } from "../infrastructure/database.js";
+import type { LinkedInService } from "../modules/linkedin/linkedin.service.js";
 import { buildSystemInfoPayload } from "../modules/system/system.routes.js";
 
 export interface McpRuntime {
@@ -19,10 +22,26 @@ export interface McpRuntime {
   close(): Promise<void>;
 }
 
-export function createPhase1McpServer(
+function resolveAuthenticatedUser(
+  authInfo: { scopes?: string[]; extra?: Record<string, unknown> } | undefined,
+  requiredScope: string,
+): string | null {
+  if (!authInfo?.extra || typeof authInfo.extra["userId"] !== "string") {
+    return null;
+  }
+  const scopes = authInfo.scopes ?? [];
+  if (!scopes.includes(requiredScope)) {
+    return null;
+  }
+  return authInfo.extra["userId"];
+}
+
+export function createPhase2McpServer(
   config: AppConfig,
   db: DatabaseClient,
+  linkedInService: LinkedInService,
   startedAtMs: number,
+  authInfo?: { scopes?: string[]; extra?: Record<string, unknown> },
 ): McpServer {
   const server = new McpServer({
     name: APP_NAME,
@@ -85,7 +104,7 @@ export function createPhase1McpServer(
           available: false,
           oauthConfigured: false,
           message:
-            "LinkedIn OAuth, publishing, scheduling, and analytics are not implemented in Phase 1.",
+            "LinkedIn publishing, scheduling, and analytics are not implemented in Phase 2 (OAuth & account connection only).",
         },
         timestamp: new Date().toISOString(),
       };
@@ -97,20 +116,103 @@ export function createPhase1McpServer(
     },
   );
 
+  server.registerTool(
+    "get_account_info",
+    {
+      title: "Get LinkedIn Account Info",
+      description:
+        "Returns sanitized LinkedIn account connection metadata owned by the authenticated user (requires OAuth 2.1 account:read scope; never exposes tokens).",
+      inputSchema: z.object({ accountId: z.string().uuid().optional() }).strict(),
+      outputSchema: z.object({
+        accounts: z.array(LinkedAccountSummarySchema),
+      }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ accountId }) => {
+      const userId = resolveAuthenticatedUser(authInfo, "account:read");
+      if (!userId) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: "Authentication and account:read scope are required to read linked accounts.",
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const accounts = accountId
+        ? [await linkedInService.getAccount(userId, accountId)]
+        : await linkedInService.listAccounts(userId);
+      const output = { accounts };
+      return {
+        content: [{ type: "text", text: JSON.stringify(output, null, 2) }],
+        structuredContent: output,
+      };
+    },
+  );
+
+  server.registerTool(
+    "check_permissions",
+    {
+      title: "Check LinkedIn Account Permissions",
+      description:
+        "Returns granted LinkedIn scopes and derived capabilities for an owned LinkedIn account (requires OAuth 2.1 account:read scope).",
+      inputSchema: z.object({ accountId: z.string().uuid() }).strict(),
+      outputSchema: LinkedAccountPermissionsSchema,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ accountId }) => {
+      const userId = resolveAuthenticatedUser(authInfo, "account:read");
+      if (!userId) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: "Authentication and account:read scope are required to check permissions.",
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      const permissions = await linkedInService.getAccountPermissions(userId, accountId);
+      return {
+        content: [{ type: "text", text: JSON.stringify(permissions, null, 2) }],
+        structuredContent: permissions,
+      };
+    },
+  );
+
   return server;
 }
 
 export function createMcpRuntime(
   config: AppConfig,
   db: DatabaseClient,
+  linkedInService: LinkedInService,
   logger: Logger,
   startedAtMs: number,
 ): McpRuntime {
-  const mcpHttpHandler = createMcpHandler(() => createPhase1McpServer(config, db, startedAtMs), {
-    onerror: (error) => {
-      logger.error({ err: error.message }, "mcp_handler_error");
+  const mcpHttpHandler = createMcpHandler(
+    (ctx) => createPhase2McpServer(config, db, linkedInService, startedAtMs, ctx.authInfo),
+    {
+      onerror: (error) => {
+        logger.error({ err: error.message }, "mcp_handler_error");
+      },
     },
-  });
+  );
 
   const nodeHandler = toNodeHandler(mcpHttpHandler, {
     onerror: (error) => {

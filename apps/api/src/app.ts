@@ -1,4 +1,10 @@
-import { hostHeaderValidation, originValidation } from "@modelcontextprotocol/express";
+import {
+  getOAuthProtectedResourceMetadataUrl,
+  hostHeaderValidation,
+  originValidation,
+  requireBearerAuth,
+} from "@modelcontextprotocol/express";
+import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { type Express } from "express";
 import rateLimit from "express-rate-limit";
@@ -11,12 +17,35 @@ import { createMcpRuntime, type McpRuntime } from "./mcp/mcpServer.js";
 import { correlationIdMiddleware } from "./middleware/correlationId.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import { requestLoggerMiddleware } from "./middleware/requestLogger.js";
+import { createAuditService } from "./modules/audit/audit.service.js";
+import { createAuthRouter } from "./modules/auth/auth.routes.js";
+import { createAuthService, type AuthService } from "./modules/auth/auth.service.js";
+import {
+  createEmailDeliveryAdapter,
+  type EmailDeliveryAdapter,
+} from "./modules/auth/emailAdapter.js";
 import { createHealthRouter } from "./modules/health/health.routes.js";
+import { createLinkedInRouter } from "./modules/linkedin/linkedin.routes.js";
+import {
+  createLinkedInService,
+  type LinkedInService,
+} from "./modules/linkedin/linkedin.service.js";
+import {
+  createLinkedInProviderAdapter,
+  type LinkedInProviderAdapter,
+} from "./modules/linkedin/linkedinProvider.js";
+import { createOAuth21Router } from "./modules/oauth21/oauth21.routes.js";
+import { createOAuth21Service, type OAuth21Service } from "./modules/oauth21/oauth21.service.js";
 import { createSystemRouter } from "./modules/system/system.routes.js";
+import { createCredentialVault } from "./security/credentialVault.js";
 
 export interface AppInstance {
   app: Express;
   mcpRuntime: McpRuntime;
+  authService: AuthService;
+  linkedInService: LinkedInService;
+  oauth21Service: OAuth21Service;
+  emailAdapter: EmailDeliveryAdapter;
 }
 
 function extractHostname(hostOrAuthority: string): string {
@@ -34,6 +63,8 @@ export function createApp(options: {
   logger: Logger;
   db: DatabaseClient;
   startedAtMs?: number;
+  linkedInProvider?: LinkedInProviderAdapter;
+  emailAdapter?: EmailDeliveryAdapter;
 }): AppInstance {
   const { config, logger, db, startedAtMs = Date.now() } = options;
   const app = express();
@@ -58,11 +89,7 @@ export function createApp(options: {
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin) {
-          callback(null, true);
-          return;
-        }
-        if (config.CORS_ALLOWED_ORIGINS.includes(origin)) {
+        if (!origin || config.CORS_ALLOWED_ORIGINS.includes(origin)) {
           callback(null, true);
           return;
         }
@@ -88,28 +115,73 @@ export function createApp(options: {
     }),
   );
 
+  app.use(cookieParser());
   app.use(express.json({ limit: config.BODY_SIZE_LIMIT }));
+  app.use(express.urlencoded({ extended: false, limit: config.BODY_SIZE_LIMIT }));
 
-  // Infrastructure & versioned REST API endpoints
+  const audit = createAuditService(db.prisma);
+  const emailAdapter =
+    options.emailAdapter ?? createEmailDeliveryAdapter(config.EMAIL_DELIVERY_MODE);
+  const vault = createCredentialVault({
+    keyBase64: config.CREDENTIAL_ENCRYPTION_KEY,
+    keyVersion: config.CREDENTIAL_ENCRYPTION_KEY_VERSION,
+  });
+  const provider = options.linkedInProvider ?? createLinkedInProviderAdapter();
+
+  const authService = createAuthService({
+    prisma: db.prisma,
+    config,
+    audit,
+    emailAdapter,
+  });
+  const linkedInService = createLinkedInService({
+    prisma: db.prisma,
+    config,
+    vault,
+    provider,
+    audit,
+  });
+  const oauth21Service = createOAuth21Service({
+    prisma: db.prisma,
+    config,
+    audit,
+  });
+
+  // Infrastructure, Auth, LinkedIn OAuth & OAuth 2.1 Discovery/Endpoints
   app.use("/health", createHealthRouter(db));
   app.use("/api/v1/system", createSystemRouter(config));
+  app.use("/api/v1/auth", createAuthRouter(authService, config));
+  app.use("/api/v1/linkedin", createLinkedInRouter(linkedInService, authService));
+  app.use(createOAuth21Router(oauth21Service, authService, config));
 
-  // Local-only Phase 1 MCP Streamable HTTP endpoint (DNS rebinding & Origin protected)
-  const mcpRuntime = createMcpRuntime(config, db, logger, startedAtMs);
+  // MCP Streamable HTTP endpoint
+  const mcpRuntime = createMcpRuntime(config, db, linkedInService, logger, startedAtMs);
   if (config.MCP_ENABLED) {
     const allowedHostnames = Array.from(new Set(config.MCP_ALLOWED_HOSTS.map(extractHostname)));
-    app.use(
-      "/mcp",
+    const mcpMiddlewares = [
       hostHeaderValidation(allowedHostnames),
       originValidation(allowedHostnames),
-      (req, res, next) => {
-        void mcpRuntime.handler(req, res, req.body).catch(next);
-      },
-    );
+    ];
+
+    if (config.MCP_REQUIRE_AUTH) {
+      mcpMiddlewares.push(
+        requireBearerAuth({
+          verifier: oauth21Service.tokenVerifier,
+          expectedResource: new URL(config.effectiveMcpResourceUrl),
+          resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(
+            new URL(config.effectiveMcpResourceUrl),
+          ),
+        }),
+      );
+    }
+
+    app.use("/mcp", ...mcpMiddlewares, (req, res, next) => {
+      void mcpRuntime.handler(req, res, req.body).catch(next);
+    });
   }
 
   app.use(notFoundHandler);
   app.use(errorHandler(logger));
 
-  return { app, mcpRuntime };
+  return { app, mcpRuntime, authService, linkedInService, oauth21Service, emailAdapter };
 }
