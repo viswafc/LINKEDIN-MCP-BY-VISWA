@@ -1,9 +1,18 @@
 import { z } from "zod";
 
-const booleanFromEnv = z
-  .enum(["true", "false", "1", "0"])
+const booleanFromEnv = (defaultVal: "true" | "false") =>
+  z
+    .enum(["true", "false", "1", "0"])
+    .default(defaultVal)
+    .transform((val) => val === "true" || val === "1");
+
+const optionalNonEmpty = z
+  .string()
   .optional()
-  .transform((val) => val === "true" || val === "1");
+  .transform((val) => {
+    const trimmed = val?.trim();
+    return trimmed && trimmed.length > 0 ? trimmed : undefined;
+  });
 
 const envSchema = z
   .object({
@@ -12,8 +21,8 @@ const envSchema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     APP_BASE_URL: z.string().url().default("http://127.0.0.1:3000"),
     WEB_BASE_URL: z.string().url().default("http://127.0.0.1:5173"),
-    DATABASE_URL: z.string().trim().min(1, "DATABASE_URL is required").optional(),
-    TEST_DATABASE_URL: z.string().trim().min(1).optional(),
+    DATABASE_URL: optionalNonEmpty,
+    TEST_DATABASE_URL: optionalNonEmpty,
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
@@ -26,14 +35,40 @@ const envSchema = z
           .map((origin) => origin.trim())
           .filter(Boolean),
       ),
-    TRUST_PROXY: booleanFromEnv,
+    TRUST_PROXY: booleanFromEnv("false"),
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
     RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(120),
     BODY_SIZE_LIMIT: z.string().trim().min(1).default("100kb"),
-    MCP_ENABLED: z
-      .enum(["true", "false", "1", "0"])
-      .default("true")
-      .transform((val) => val === "true" || val === "1"),
+
+    // Phase 2: Sessions, Credential Vault & OAuth 2.1
+    SESSION_SECRET: optionalNonEmpty,
+    SESSION_IDLE_TIMEOUT_MS: z.coerce.number().int().positive().default(3_600_000),
+    SESSION_ABSOLUTE_TIMEOUT_MS: z.coerce.number().int().positive().default(604_800_000),
+    JWT_SIGNING_SECRET: optionalNonEmpty,
+    CREDENTIAL_ENCRYPTION_KEY: optionalNonEmpty,
+    CREDENTIAL_ENCRYPTION_KEY_VERSION: z.coerce.number().int().positive().default(1),
+    EMAIL_DELIVERY_MODE: z.enum(["disabled", "memory"]).default("disabled"),
+
+    // Phase 2: LinkedIn OAuth 2.0 / OIDC (optional in dev/test)
+    LINKEDIN_CLIENT_ID: optionalNonEmpty,
+    LINKEDIN_CLIENT_SECRET: optionalNonEmpty,
+    LINKEDIN_REDIRECT_URI: z
+      .string()
+      .url()
+      .default("http://127.0.0.1:3000/api/v1/linkedin/oauth/callback"),
+    LINKEDIN_SCOPES: z
+      .string()
+      .default("openid profile email w_member_social")
+      .transform((val) =>
+        val
+          .split(/\s+/)
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+
+    // MCP & OAuth 2.1 Resource Server
+    MCP_ENABLED: booleanFromEnv("true"),
+    MCP_REQUIRE_AUTH: booleanFromEnv("false"),
     MCP_ALLOWED_HOSTS: z
       .string()
       .default("127.0.0.1:3000,localhost:3000")
@@ -43,6 +78,8 @@ const envSchema = z
           .map((host) => host.trim())
           .filter(Boolean),
       ),
+    AUTH_ISSUER_URL: optionalNonEmpty,
+    MCP_RESOURCE_URL: optionalNonEmpty,
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV !== "test" && !data.DATABASE_URL) {
@@ -61,12 +98,12 @@ const envSchema = z
           message: "Wildcard '*' CORS origin is forbidden in production",
         });
       }
-      if (data.MCP_ENABLED) {
+      if (data.MCP_ENABLED && !data.MCP_REQUIRE_AUTH) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          path: ["MCP_ENABLED"],
+          path: ["MCP_REQUIRE_AUTH"],
           message:
-            "Phase 1 unauthenticated MCP endpoint must be disabled (MCP_ENABLED=false) in production until Phase 2 OAuth is implemented",
+            "Unauthenticated MCP endpoint (MCP_REQUIRE_AUTH=false) is forbidden in production",
         });
       }
       if (data.HOST === "0.0.0.0" && data.APP_BASE_URL.startsWith("http://")) {
@@ -76,11 +113,27 @@ const envSchema = z
           message: "Production APP_BASE_URL must use HTTPS",
         });
       }
+      for (const secretField of [
+        "SESSION_SECRET",
+        "JWT_SIGNING_SECRET",
+        "CREDENTIAL_ENCRYPTION_KEY",
+      ] as const) {
+        if (!data[secretField] || data[secretField].length < 32) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [secretField],
+            message: `${secretField} must be configured (>= 32 chars) in production`,
+          });
+        }
+      }
     }
   });
 
 export type AppConfig = z.infer<typeof envSchema> & {
   effectiveDatabaseUrl: string | undefined;
+  effectiveIssuerUrl: string;
+  effectiveMcpResourceUrl: string;
+  linkedinConfigured: boolean;
 };
 
 export function parseEnv(rawEnv: Record<string, string | undefined>): AppConfig {
@@ -97,8 +150,17 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppConfig 
       ? (parsed.data.TEST_DATABASE_URL ?? parsed.data.DATABASE_URL)
       : parsed.data.DATABASE_URL;
 
+  const effectiveIssuerUrl = parsed.data.AUTH_ISSUER_URL ?? parsed.data.APP_BASE_URL;
+  const effectiveMcpResourceUrl =
+    parsed.data.MCP_RESOURCE_URL ?? `${parsed.data.APP_BASE_URL.replace(/\/$/, "")}/mcp`;
+
   return {
     ...parsed.data,
     effectiveDatabaseUrl,
+    effectiveIssuerUrl,
+    effectiveMcpResourceUrl,
+    linkedinConfigured: Boolean(
+      parsed.data.LINKEDIN_CLIENT_ID && parsed.data.LINKEDIN_CLIENT_SECRET,
+    ),
   };
 }
