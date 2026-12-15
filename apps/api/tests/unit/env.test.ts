@@ -51,6 +51,17 @@ describe("parseEnv", () => {
         MCP_ENABLED: "true",
       }),
     ).toThrow(/MCP_ENABLED=false/);
+
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "production",
+        HOST: "0.0.0.0",
+        APP_BASE_URL: "http://example.com",
+        DATABASE_URL: "postgresql://user:super_secret_pw@db.example.com:5432/prod",
+        CORS_ALLOWED_ORIGINS: "https://app.example.com",
+        MCP_ENABLED: "false",
+      }),
+    ).toThrow(/HTTPS/);
   });
 
   it("never echoes secret DATABASE_URL values in validation error messages", () => {

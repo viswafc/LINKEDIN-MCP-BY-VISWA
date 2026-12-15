@@ -1,9 +1,12 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { createApp } from "../../src/app.js";
 import { parseEnv } from "../../src/config/env.js";
+import { AppError } from "../../src/core/errors.js";
 import type { DatabaseClient } from "../../src/infrastructure/database.js";
 import { createLogger } from "../../src/infrastructure/logger.js";
+import { errorHandler } from "../../src/middleware/errorHandler.js";
 
 function createStubDb(status: "up" | "down" | "not_configured"): DatabaseClient {
   return {
@@ -97,5 +100,48 @@ describe("Backend REST & Security Foundation", () => {
 
     expect(res.status).toBe(413);
     expect(res.body.error.code).toBe("PAYLOAD_TOO_LARGE");
+  });
+
+  it("handles AppError details, ZodError, and unexpected internal errors safely", async () => {
+    const express = (await import("express")).default;
+    const config = parseEnv({
+      NODE_ENV: "test",
+      TRUST_PROXY: "true",
+      MCP_ENABLED: "true",
+      MCP_ALLOWED_HOSTS: "[::1]:3000,127.0.0.1:3000",
+    });
+    const logger = createLogger({ level: "silent", nodeEnv: "test" });
+    const { app } = createApp({ config, logger, db: createStubDb("up") });
+    expect(app.get("trust proxy")).toBe(1);
+
+    const errApp = express();
+    errApp.get("/test/app-error", () => {
+      throw new AppError({
+        statusCode: 400,
+        code: "VALIDATION_ERROR",
+        message: "Custom error",
+        details: { field: "email" },
+      });
+    });
+    errApp.get("/test/zod-error", () => {
+      z.object({ count: z.number() }).parse({ count: "not-a-number" });
+    });
+    errApp.get("/test/unexpected-error", () => {
+      throw new Error("Sensitive internal failure");
+    });
+    errApp.use(errorHandler(logger));
+
+    const appErrRes = await request(errApp).get("/test/app-error");
+    expect(appErrRes.status).toBe(400);
+    expect(appErrRes.body.error.details).toEqual({ field: "email" });
+
+    const zodErrRes = await request(errApp).get("/test/zod-error");
+    expect(zodErrRes.status).toBe(400);
+    expect(zodErrRes.body.error.code).toBe("VALIDATION_ERROR");
+
+    const unexpectedRes = await request(errApp).get("/test/unexpected-error");
+    expect(unexpectedRes.status).toBe(500);
+    expect(unexpectedRes.body.error.code).toBe("INTERNAL_ERROR");
+    expect(JSON.stringify(unexpectedRes.body)).not.toContain("Sensitive internal failure");
   });
 });
