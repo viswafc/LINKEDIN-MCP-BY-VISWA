@@ -6,8 +6,39 @@ datasource db {
   provider = "postgresql"
 }
 
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum LinkedAccountStatus {
+  CONNECTED
+  EXPIRED
+  REAUTHORIZATION_REQUIRED
+  REVOKED
+  DISCONNECTED
+  ERROR
+}
+
+enum CredentialStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum ActorType {
+  USER
+  MCP_CLIENT
+  SYSTEM
+}
+
+enum AuditOutcome {
+  SUCCESS
+  FAILURE
+  DENIED
+}
+
 /// Phase 1 foundational metadata entity used to verify schema migrations and read connectivity.
-/// Domain entities (users, linked_accounts, drafts, approvals, etc.) will be added in Phases 2–6.
 model SystemMetadata {
   key       String   @id @db.VarChar(100)
   value     String   @db.Text
@@ -15,4 +46,231 @@ model SystemMetadata {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("system_metadata")
+}
+
+/// Domain A: Application user identity.
+model User {
+  id              String     @id @default(uuid()) @db.Uuid
+  email           String     @unique @db.VarChar(320)
+  passwordHash    String     @map("password_hash") @db.Text
+  displayName     String     @map("display_name") @db.VarChar(120)
+  emailVerifiedAt DateTime?  @map("email_verified_at") @db.Timestamptz(6)
+  status          UserStatus @default(ACTIVE)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sessions               UserSession[]
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens    PasswordResetToken[]
+  linkedAccounts         LinkedAccount[]
+  linkedinTransactions   LinkedInOAuthTransaction[]
+  authorizationCodes     AuthorizationCode[]
+  authorizationGrants    AuthorizationGrant[]
+  auditLogs              AuditLog[]
+
+  @@map("users")
+}
+
+/// Server-managed browser sessions (tokens stored hashed).
+model UserSession {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  tokenHash         String    @unique @map("token_hash") @db.Char(64)
+  csrfTokenHash     String    @map("csrf_token_hash") @db.Char(64)
+  ipAddress         String?   @map("ip_address") @db.VarChar(64)
+  userAgent         String?   @map("user_agent") @db.VarChar(512)
+  lastActivityAt    DateTime  @default(now()) @map("last_activity_at") @db.Timestamptz(6)
+  idleExpiresAt     DateTime  @map("idle_expires_at") @db.Timestamptz(6)
+  absoluteExpiresAt DateTime  @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user                 User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  linkedinTransactions LinkedInOAuthTransaction[]
+
+  @@index([userId, revokedAt])
+  @@map("user_sessions")
+}
+
+model EmailVerificationToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+/// Domain B: Authorized external LinkedIn account bound strictly to one owner user.
+model LinkedAccount {
+  id              String              @id @default(uuid()) @db.Uuid
+  userId          String              @map("user_id") @db.Uuid
+  provider        String              @default("linkedin") @db.VarChar(32)
+  providerSubject String              @map("provider_subject") @db.VarChar(255)
+  displayName     String?             @map("display_name") @db.VarChar(200)
+  email           String?             @db.VarChar(320)
+  avatarUrl       String?             @map("avatar_url") @db.Text
+  grantedScopes   String[]            @map("granted_scopes")
+  status          LinkedAccountStatus @default(CONNECTED)
+  tokenExpiresAt  DateTime?           @map("token_expires_at") @db.Timestamptz(6)
+  lastValidatedAt DateTime?           @map("last_validated_at") @db.Timestamptz(6)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credential EncryptedCredential?
+
+  /// Prevents a single LinkedIn account from being silently reassigned across users.
+  @@unique([provider, providerSubject])
+  @@index([userId, status])
+  @@map("linked_accounts")
+}
+
+model LinkedInOAuthTransaction {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  sessionId       String    @map("session_id") @db.Uuid
+  stateHash       String    @unique @map("state_hash") @db.Char(64)
+  nonceHash       String    @map("nonce_hash") @db.Char(64)
+  redirectUri     String    @map("redirect_uri") @db.Text
+  requestedScopes String[]  @map("requested_scopes")
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt      DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session UserSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("linkedin_oauth_transactions")
+}
+
+/// AES-256-GCM encrypted provider tokens; never exposed to clients or logs.
+model EncryptedCredential {
+  id                    String           @id @default(uuid()) @db.Uuid
+  linkedAccountId       String           @unique @map("linked_account_id") @db.Uuid
+  accessTokenCiphertext Bytes            @map("access_token_ciphertext")
+  accessTokenIv         Bytes            @map("access_token_iv")
+  accessTokenTag        Bytes            @map("access_token_tag")
+  refreshTokenCiphertext Bytes?          @map("refresh_token_ciphertext")
+  refreshTokenIv        Bytes?           @map("refresh_token_iv")
+  refreshTokenTag       Bytes?           @map("refresh_token_tag")
+  keyVersion            Int              @map("key_version")
+  expiresAt             DateTime?        @map("expires_at") @db.Timestamptz(6)
+  status                CredentialStatus @default(ACTIVE)
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  linkedAccount LinkedAccount @relation(fields: [linkedAccountId], references: [id], onDelete: Cascade)
+
+  @@map("encrypted_credentials")
+}
+
+/// Domain C: AI-client OAuth 2.1 registration and grant models.
+model OAuthClient {
+  id                      String   @id @default(uuid()) @db.Uuid
+  clientId                String   @unique @map("client_id") @db.VarChar(128)
+  clientName              String   @map("client_name") @db.VarChar(200)
+  redirectUris            String[] @map("redirect_uris")
+  grantTypes              String[] @map("grant_types")
+  tokenEndpointAuthMethod String   @default("none") @map("token_endpoint_auth_method") @db.VarChar(64)
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  authorizationCodes  AuthorizationCode[]
+  authorizationGrants AuthorizationGrant[]
+
+  @@map("oauth_clients")
+}
+
+model AuthorizationCode {
+  id                  String    @id @default(uuid()) @db.Uuid
+  codeHash            String    @unique @map("code_hash") @db.Char(64)
+  clientId            String    @map("client_id") @db.VarChar(128)
+  userId              String    @map("user_id") @db.Uuid
+  redirectUri         String    @map("redirect_uri") @db.Text
+  resource            String    @db.Text
+  scopes              String[]
+  codeChallenge       String    @map("code_challenge") @db.VarChar(256)
+  codeChallengeMethod String    @default("S256") @map("code_challenge_method") @db.VarChar(16)
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt          DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  client OAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("authorization_codes")
+}
+
+model AuthorizationGrant {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  clientId  String    @map("client_id") @db.VarChar(128)
+  scopes    String[]
+  resource  String    @db.Text
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client        OAuthClient    @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId, clientId, revokedAt])
+  @@map("authorization_grants")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  grantId   String    @map("grant_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  rotatedAt DateTime? @map("rotated_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  grant AuthorizationGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId])
+  @@map("refresh_tokens")
+}
+
+/// Security-sensitive redacted audit trail.
+model AuditLog {
+  id                 String       @id @default(uuid()) @db.Uuid
+  userId             String?      @map("user_id") @db.Uuid
+  eventType          String       @map("event_type") @db.VarChar(80)
+  actorType          ActorType    @map("actor_type")
+  targetResourceType String?      @map("target_resource_type") @db.VarChar(80)
+  targetResourceId   String?      @map("target_resource_id") @db.VarChar(128)
+  correlationId      String?      @map("correlation_id") @db.VarChar(128)
+  outcome            AuditOutcome
+  metadata           Json?
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([eventType, createdAt(sort: Desc)])
+  @@map("audit_logs")
 }
