@@ -5,7 +5,7 @@
 An independent, chat-first, self-hostable Model Context Protocol (MCP) integration for authorized LinkedIn operations.
 
 **Author:** VISWA AG  
-**Status:** Phase 1 — Project Foundation & Core Infrastructure implemented on `feat/phase-1-project-foundation` (no LinkedIn OAuth or publishing yet).
+**Status:** Phase 2 — Authentication, LinkedIn OAuth & Credential Management implemented on `feat/phase-2-authentication-oauth` (live LinkedIn OAuth pending Gate C developer app credentials).
 
 ## Vision and objectives
 
@@ -106,7 +106,8 @@ TypeScript, Node.js, Express, official MCP TypeScript SDK, Streamable HTTP, REST
 ## Development roadmap
 
 - [x] Phase 0: Verify official LinkedIn API permissions, real publishing feasibility, MCP client eligibility and costs.
-- [x] Phase 1: Establish repository, architecture, TypeScript foundation and database schema/migrations (live PostgreSQL/Docker verification pending local runtime).
+- [x] Phase 1: Establish repository, architecture, TypeScript foundation and database schema/migrations.
+- [x] Phase 2: Implement user authentication, LinkedIn OAuth and encrypted token storage (live LinkedIn consent pending Gate C credentials).
 - [ ] Phase 2: Implement user authentication, LinkedIn OAuth and token storage.
 - [ ] Phase 3: Implement drafts, previews, approvals and verified text publishing.
 - [ ] Phase 4: Implement authenticated remote MCP server and tool discovery.
