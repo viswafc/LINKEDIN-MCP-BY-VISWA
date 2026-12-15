@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { App } from "../src/App.js";
 import { AccountPage } from "../src/pages/AccountPage.js";
 import { AuthPage } from "../src/pages/AuthPage.js";
 
@@ -213,6 +214,325 @@ describe("Authentication & Account Management UI", () => {
 
     await waitFor(() => {
       expect(onLoggedOut).toHaveBeenCalledTimes(1);
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it("handles account load error and REAUTHORIZATION_REQUIRED state with Sign Out All", async () => {
+    const onLoggedOut = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/auth/logout-all")) {
+          return new Response(JSON.stringify({ status: "logged_out_all" }), { status: 200 });
+        }
+        if (url.includes("/api/v1/linkedin/accounts")) {
+          return new Response(
+            JSON.stringify({
+              accounts: [
+                {
+                  id: "44444444-4444-4444-8444-444444444444",
+                  provider: "linkedin",
+                  providerSubject: "person-exp",
+                  displayName: "Expired Member",
+                  email: null,
+                  avatarUrl: null,
+                  grantedScopes: ["openid"],
+                  status: "REAUTHORIZATION_REQUIRED",
+                  tokenExpiresAt: new Date(Date.now() - 1000).toISOString(),
+                  lastValidatedAt: null,
+                  createdAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString(),
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ grants: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    render(
+      <AccountPage
+        user={{
+          id: "22222222-2222-4222-8222-222222222222",
+          email: "user@example.com",
+          displayName: "Viswa",
+          emailVerified: true,
+          status: "ACTIVE",
+          createdAt: new Date().toISOString(),
+        }}
+        csrfToken="csrf-123"
+        oauthConfigured={true}
+        onLoggedOut={onLoggedOut}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Expired Member")).toBeInTheDocument();
+    });
+    expect(screen.getByText("REAUTHORIZATION_REQUIRED")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign Out All Sessions" }));
+    await waitFor(() => {
+      expect(onLoggedOut).toHaveBeenCalledTimes(1);
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it("renders App root, handles unauthenticated /me, and navigates to Sign In", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/auth/me")) {
+          return new Response(JSON.stringify({ error: { message: "Unauthorized" } }), {
+            status: 401,
+          });
+        }
+        if (url.includes("/api/v1/system/info")) {
+          return new Response(
+            JSON.stringify({
+              name: "LINKEDIN MCP BY VISWA",
+              version: "0.1.0",
+              phase: "phase-2",
+              linkedinIntegrationAvailable: false,
+              capabilities: {
+                health: true,
+                mcp: true,
+                authentication: true,
+                linkedinOAuthConfigured: false,
+                linkedinPublishing: false,
+                scheduling: false,
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ status: "ready", checks: { database: "up" } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Sign In / Register" })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign In / Register" }));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Email Address/i)).toBeInTheDocument();
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it("displays error alerts when AccountPage load or LinkedIn connect fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/linkedin/connect")) {
+          return new Response(
+            JSON.stringify({ error: { message: "LinkedIn OAuth is not configured" } }),
+            { status: 503, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ error: { message: "Backend unavailable" } }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    render(
+      <AccountPage
+        user={{
+          id: "22222222-2222-4222-8222-222222222222",
+          email: "user@example.com",
+          displayName: "Viswa",
+          emailVerified: true,
+          status: "ACTIVE",
+          createdAt: new Date().toISOString(),
+        }}
+        csrfToken="csrf-123"
+        oauthConfigured={true}
+        onLoggedOut={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Backend unavailable");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect LinkedIn" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("LinkedIn OAuth is not configured");
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it("authenticates through App root and transitions to AccountPage", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/auth/login")) {
+          return new Response(
+            JSON.stringify({
+              user: {
+                id: "22222222-2222-4222-8222-222222222222",
+                email: "restored@example.com",
+                displayName: "Restored User",
+                emailVerified: true,
+                status: "ACTIVE",
+                createdAt: new Date().toISOString(),
+              },
+              csrfToken: "csrf-login",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/v1/linkedin/accounts")) {
+          return new Response(JSON.stringify({ accounts: [] }), { status: 200 });
+        }
+        if (url.includes("/api/v1/oauth/grants")) {
+          return new Response(JSON.stringify({ grants: [] }), { status: 200 });
+        }
+        if (url.includes("/api/v1/system/info")) {
+          return new Response(
+            JSON.stringify({
+              name: "LINKEDIN MCP BY VISWA",
+              version: "0.1.0",
+              phase: "phase-2",
+              linkedinIntegrationAvailable: false,
+              capabilities: {
+                health: true,
+                mcp: true,
+                authentication: true,
+                linkedinIntegration: { oauthConfigured: false, publishingSupported: false },
+                schedulingSupported: false,
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ status: "ready", checks: { database: "up" } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Sign In / Register" }));
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "restored@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/Password/i), {
+      target: { value: "valid-passphrase-123" },
+    });
+    const signInButtons = screen.getAllByRole("button", { name: "Sign In" });
+    fireEvent.click(signInButtons[1]!);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Account & Connections" })).toBeInTheDocument();
+      expect(screen.getByText("Restored User")).toBeInTheDocument();
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it("surfaces disconnect and grant-revocation API errors on AccountPage", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (init?.method === "DELETE") {
+          return new Response(JSON.stringify({ error: { message: "Operation denied" } }), {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/api/v1/linkedin/accounts")) {
+          return new Response(
+            JSON.stringify({
+              accounts: [
+                {
+                  id: "55555555-5555-4555-8555-555555555555",
+                  provider: "linkedin",
+                  providerSubject: "person-err",
+                  displayName: "Error Member",
+                  email: "err@example.com",
+                  avatarUrl: null,
+                  grantedScopes: ["openid"],
+                  status: "CONNECTED",
+                  tokenExpiresAt: null,
+                  lastValidatedAt: null,
+                  createdAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString(),
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            grants: [
+              {
+                id: "66666666-6666-4666-8666-666666666666",
+                clientId: "mcp_err",
+                clientName: "Cursor",
+                scopes: ["account:read"],
+                resource: "http://127.0.0.1:3000/mcp",
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+
+    render(
+      <AccountPage
+        user={{
+          id: "22222222-2222-4222-8222-222222222222",
+          email: "user@example.com",
+          displayName: "Viswa",
+          emailVerified: true,
+          status: "ACTIVE",
+          createdAt: new Date().toISOString(),
+        }}
+        csrfToken="csrf-123"
+        oauthConfigured={false}
+        onLoggedOut={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Error Member")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Access" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Operation denied");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Disconnect" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Operation denied");
     });
 
     vi.unstubAllGlobals();

@@ -101,6 +101,17 @@ describe("MCP Streamable HTTP Foundation", () => {
 
     await expect(client.callTool({ name: "publish_post", arguments: {} })).rejects.toThrow();
 
+    const unauthAcct = await client.callTool({ name: "get_account_info", arguments: {} });
+    expect(unauthAcct.isError).toBe(true);
+    expect(JSON.stringify(unauthAcct.content)).toContain("Authentication");
+
+    const unauthPerm = await client.callTool({
+      name: "check_permissions",
+      arguments: { accountId: "11111111-1111-4111-8111-111111111111" },
+    });
+    expect(unauthPerm.isError).toBe(true);
+    expect(JSON.stringify(unauthPerm.content)).toContain("Authentication");
+
     await client.close();
   });
 

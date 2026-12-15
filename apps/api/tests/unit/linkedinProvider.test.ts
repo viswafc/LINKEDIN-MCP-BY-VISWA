@@ -101,5 +101,12 @@ describe("LinkedInProviderAdapter", () => {
       ) as unknown as typeof fetch,
     );
     await expect(badSchema.fetchUserInfo("tok")).rejects.toThrow(/schema validation/);
+
+    const netErr = createLinkedInProviderAdapter(
+      vi.fn(async () => {
+        throw new Error("ETIMEDOUT");
+      }) as unknown as typeof fetch,
+    );
+    await expect(netErr.fetchUserInfo("tok")).rejects.toThrow(/userinfo request failed/);
   });
 });

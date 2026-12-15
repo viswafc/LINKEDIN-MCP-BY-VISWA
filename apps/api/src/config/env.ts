@@ -90,7 +90,25 @@ const envSchema = z
       });
     }
 
+    if (data.CREDENTIAL_ENCRYPTION_KEY) {
+      const decoded = Buffer.from(data.CREDENTIAL_ENCRYPTION_KEY, "base64");
+      if (decoded.length !== 32) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["CREDENTIAL_ENCRYPTION_KEY"],
+          message: "CREDENTIAL_ENCRYPTION_KEY must be base64 encoding of exactly 32 bytes",
+        });
+      }
+    }
+
     if (data.NODE_ENV === "production") {
+      if (data.EMAIL_DELIVERY_MODE === "memory") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["EMAIL_DELIVERY_MODE"],
+          message: "In-memory test email delivery adapter is forbidden in production",
+        });
+      }
       if (data.CORS_ALLOWED_ORIGINS.includes("*")) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

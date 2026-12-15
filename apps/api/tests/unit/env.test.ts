@@ -86,4 +86,27 @@ describe("parseEnv", () => {
 
     expect(caughtMessage).not.toContain(secretPassword);
   });
+
+  it("rejects test email adapter and invalid base64 encryption key length", () => {
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:super_secret_pw@db.example.com:5432/prod",
+        CORS_ALLOWED_ORIGINS: "https://app.example.com",
+        SESSION_SECRET: "a".repeat(32),
+        JWT_SIGNING_SECRET: "b".repeat(32),
+        CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+        EMAIL_DELIVERY_MODE: "memory",
+        MCP_ENABLED: "false",
+      }),
+    ).toThrow(/EMAIL_DELIVERY_MODE/);
+
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "development",
+        DATABASE_URL: "postgresql://user:super_secret_pw@127.0.0.1:5432/dev",
+        CREDENTIAL_ENCRYPTION_KEY: Buffer.from("too-short").toString("base64"),
+      }),
+    ).toThrow(/32 bytes/);
+  });
 });

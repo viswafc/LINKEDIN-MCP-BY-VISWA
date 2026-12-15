@@ -181,10 +181,17 @@ export function createLinkedInService(deps: {
       }
 
       // Mark transaction consumed atomically before external token exchange (single-use).
-      await db.linkedInOAuthTransaction.update({
-        where: { id: txRecord.id },
+      const consumed = await db.linkedInOAuthTransaction.updateMany({
+        where: { id: txRecord.id, consumedAt: null },
         data: { consumedAt: new Date() },
       });
+      if (consumed.count !== 1) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INVALID_STATE",
+          message: "OAuth state is invalid, expired, or already used",
+        });
+      }
 
       if (params.error) {
         await audit.record({

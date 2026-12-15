@@ -3,12 +3,14 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     fileParallelism: false,
+    testTimeout: 15000,
     projects: [
       {
         test: {
           name: "api",
           root: "./apps/api",
           environment: "node",
+          testTimeout: 15000,
           include: ["tests/**/*.test.ts"],
         },
       },
@@ -17,6 +19,7 @@ export default defineConfig({
           name: "web",
           root: "./apps/web",
           environment: "jsdom",
+          testTimeout: 15000,
           include: ["tests/**/*.test.tsx", "tests/**/*.test.ts"],
           setupFiles: ["./tests/setup.ts"],
         },

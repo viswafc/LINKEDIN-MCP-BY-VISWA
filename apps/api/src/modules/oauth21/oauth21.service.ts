@@ -95,8 +95,16 @@ export function createOAuth21Service(deps: {
         throw new OAuthError(OAuthErrorCode.InvalidToken, "Malformed bearer token claims");
       }
 
-      const grant = await db.authorizationGrant.findUnique({ where: { id: grantId } });
-      if (!grant || grant.revokedAt !== null || grant.userId !== userId) {
+      const grant = await db.authorizationGrant.findUnique({
+        where: { id: grantId },
+        include: { user: { select: { status: true } } },
+      });
+      if (
+        !grant ||
+        grant.revokedAt !== null ||
+        grant.userId !== userId ||
+        grant.user.status !== "ACTIVE"
+      ) {
         throw new OAuthError(
           OAuthErrorCode.InvalidToken,
           "Authorization grant is revoked or invalid",
@@ -258,6 +266,32 @@ export function createOAuth21Service(deps: {
         where: { codeHash: hashOpaqueToken(input.code) },
       });
 
+      if (record && record.consumedAt !== null) {
+        const now = new Date();
+        await db.$transaction([
+          db.authorizationGrant.updateMany({
+            where: { userId: record.userId, clientId: record.clientId, revokedAt: null },
+            data: { revokedAt: now },
+          }),
+          db.refreshToken.updateMany({
+            where: {
+              grant: { userId: record.userId, clientId: record.clientId },
+              revokedAt: null,
+            },
+            data: { revokedAt: now },
+          }),
+        ]);
+        await audit.record({
+          userId: record.userId,
+          eventType: "AUTHORIZATION_DENIED",
+          actorType: "SYSTEM",
+          targetResourceType: "oauth_client",
+          targetResourceId: record.clientId,
+          outcome: "DENIED",
+          metadata: { reason: "authorization_code_replay" },
+        });
+      }
+
       if (
         !record ||
         record.consumedAt !== null ||
@@ -282,11 +316,19 @@ export function createOAuth21Service(deps: {
       }
 
       const rawRefresh = generateOpaqueToken(32);
+      const now = new Date();
       const grant = await db.$transaction(async (tx) => {
-        await tx.authorizationCode.update({
-          where: { id: record.id },
-          data: { consumedAt: new Date() },
+        const consumed = await tx.authorizationCode.updateMany({
+          where: { id: record.id, consumedAt: null },
+          data: { consumedAt: now },
         });
+        if (consumed.count !== 1) {
+          throw new AppError({
+            statusCode: 400,
+            code: "INVALID_STATE",
+            message: "Authorization code is invalid or expired",
+          });
+        }
 
         const createdGrant = await tx.authorizationGrant.create({
           data: {
@@ -332,6 +374,29 @@ export function createOAuth21Service(deps: {
         include: { grant: true },
       });
 
+      if (tokenRecord && tokenRecord.rotatedAt !== null) {
+        const now = new Date();
+        await db.$transaction([
+          db.authorizationGrant.updateMany({
+            where: { id: tokenRecord.grantId, revokedAt: null },
+            data: { revokedAt: now },
+          }),
+          db.refreshToken.updateMany({
+            where: { grantId: tokenRecord.grantId, revokedAt: null },
+            data: { revokedAt: now },
+          }),
+        ]);
+        await audit.record({
+          userId: tokenRecord.grant.userId,
+          eventType: "AI_CLIENT_ACCESS_REVOKED",
+          actorType: "SYSTEM",
+          targetResourceType: "authorization_grant",
+          targetResourceId: tokenRecord.grantId,
+          outcome: "DENIED",
+          metadata: { reason: "refresh_token_reuse_detected" },
+        });
+      }
+
       if (
         !tokenRecord ||
         tokenRecord.revokedAt !== null ||
@@ -349,19 +414,26 @@ export function createOAuth21Service(deps: {
 
       const nextRefresh = generateOpaqueToken(32);
       const now = new Date();
-      await db.$transaction([
-        db.refreshToken.update({
-          where: { id: tokenRecord.id },
+      await db.$transaction(async (tx) => {
+        const rotated = await tx.refreshToken.updateMany({
+          where: { id: tokenRecord.id, rotatedAt: null, revokedAt: null },
           data: { rotatedAt: now },
-        }),
-        db.refreshToken.create({
+        });
+        if (rotated.count !== 1) {
+          throw new AppError({
+            statusCode: 400,
+            code: "UNAUTHORIZED",
+            message: "Refresh token is invalid, expired, or revoked",
+          });
+        }
+        await tx.refreshToken.create({
           data: {
             grantId: tokenRecord.grantId,
             tokenHash: hashOpaqueToken(nextRefresh),
             expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
           },
-        }),
-      ]);
+        });
+      });
 
       const { accessToken } = await signAccessToken({
         userId: tokenRecord.grant.userId,

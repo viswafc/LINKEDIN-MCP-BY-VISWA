@@ -181,4 +181,122 @@ describe.skipIf(!testDbUrl)("User Authentication & Session Lifecycle (Live Postg
       .send({ email, password: newPassword });
     expect(newLogin.status).toBe(200);
   });
+
+  it("rejects disabled accounts, expired sessions, invalid tokens, and supports logout-all", async () => {
+    const { app } = makeApp();
+    emailAdapter.clear();
+    const email = `${testPrefix}-hardening@example.com`;
+    const password = "correct-horse-battery-staple-99";
+
+    const agent1 = request.agent(app);
+    const reg = await agent1.post("/api/v1/auth/register").send({
+      email,
+      password,
+      displayName: "Hardening User",
+    });
+    expect(reg.status).toBe(201);
+    const userId = reg.body.user.id as string;
+
+    // Duplicate registration returns 409
+    const dup = await request(app).post("/api/v1/auth/register").send({
+      email: email.toUpperCase(),
+      password,
+      displayName: "Dup",
+    });
+    expect(dup.status).toBe(409);
+
+    // Invalid verification & reset tokens rejected
+    expect(
+      (
+        await request(app)
+          .post("/api/v1/auth/verify-email")
+          .send({ token: "a".repeat(32) })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await request(app)
+          .post("/api/v1/auth/password/reset")
+          .send({ token: "a".repeat(32), newPassword: "new-password-123456" })
+      ).status,
+    ).toBe(400);
+
+    // Second session + logout-all revokes both sessions
+    const agent2 = request.agent(app);
+    const login2 = await agent2.post("/api/v1/auth/login").send({ email, password });
+    expect(login2.status).toBe(200);
+    const csrf2 = login2.body.csrfToken as string;
+
+    const logoutAll = await agent2.post("/api/v1/auth/logout-all").set("x-csrf-token", csrf2);
+    expect(logoutAll.status).toBe(200);
+    expect((await agent1.get("/api/v1/auth/me")).status).toBe(401);
+    expect((await agent2.get("/api/v1/auth/me")).status).toBe(401);
+
+    // Expired session rejected
+    const agent3 = request.agent(app);
+    await agent3.post("/api/v1/auth/login").send({ email, password });
+    await db.prisma!.userSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { idleExpiresAt: new Date(Date.now() - 10_000) },
+    });
+    expect((await agent3.get("/api/v1/auth/me")).status).toBe(401);
+
+    // Disabled user login rejected with 403 and active session invalidated
+    const agent4 = request.agent(app);
+    await agent4.post("/api/v1/auth/login").send({ email, password });
+    await db.prisma!.user.update({ where: { id: userId }, data: { status: "DISABLED" } });
+    expect((await agent4.get("/api/v1/auth/me")).status).toBe(401);
+    const disabledLogin = await request(app).post("/api/v1/auth/login").send({ email, password });
+    expect(disabledLogin.status).toBe(403);
+  });
+
+  it("fails safely with 503 for password recovery when email delivery is disabled", async () => {
+    const config = parseEnv({
+      NODE_ENV: "test",
+      TEST_DATABASE_URL: testDbUrl,
+      SESSION_SECRET: randomBytes(32).toString("hex"),
+      JWT_SIGNING_SECRET: randomBytes(32).toString("hex"),
+      CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+      EMAIL_DELIVERY_MODE: "disabled",
+      MCP_ENABLED: "false",
+    });
+    const { app } = createApp({
+      config,
+      logger: createLogger({ level: "silent", nodeEnv: "test" }),
+      db,
+    });
+
+    const res = await request(app)
+      .post("/api/v1/auth/password/forgot")
+      .send({ email: "nobody@example.com" });
+    expect(res.status).toBe(503);
+  });
+
+  it("handles unknown email on password recovery, invalid session cookies, and mismatched CSRF tokens", async () => {
+    const { app } = makeApp();
+    emailAdapter.clear();
+
+    // Non-existent email returns generic 200 without sending email
+    const forgotUnknown = await request(app)
+      .post("/api/v1/auth/password/forgot")
+      .send({ email: "does-not-exist@example.com" });
+    expect(forgotUnknown.status).toBe(200);
+    expect(emailAdapter.getSentEmails()).toHaveLength(0);
+
+    // Invalid session cookie rejected with 401
+    const invalidCookie = await request(app)
+      .get("/api/v1/auth/me")
+      .set("Cookie", ["lmcp_session=invalid-token-value"]);
+    expect(invalidCookie.status).toBe(401);
+
+    // Mismatched CSRF token rejected with 403
+    const agent = request.agent(app);
+    await agent.post("/api/v1/auth/register").send({
+      email: `${testPrefix}-csrf@example.com`,
+      password: "csrf-mismatch-passphrase-123",
+      displayName: "CSRF User",
+    });
+    const badCsrf = await agent.post("/api/v1/auth/logout").set("x-csrf-token", "wrong-csrf-token");
+    expect(badCsrf.status).toBe(403);
+  });
 });

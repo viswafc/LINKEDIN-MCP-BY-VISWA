@@ -347,16 +347,23 @@ export function createAuthService(deps: {
       }
 
       const now = new Date();
-      await db.$transaction([
-        db.emailVerificationToken.update({
-          where: { id: record.id },
+      await db.$transaction(async (tx) => {
+        const consumed = await tx.emailVerificationToken.updateMany({
+          where: { id: record.id, consumedAt: null },
           data: { consumedAt: now },
-        }),
-        db.user.update({
+        });
+        if (consumed.count !== 1) {
+          throw new AppError({
+            statusCode: 400,
+            code: "INVALID_STATE",
+            message: "Verification token is invalid or expired",
+          });
+        }
+        await tx.user.update({
           where: { id: record.userId },
           data: { emailVerifiedAt: now },
-        }),
-      ]);
+        });
+      });
 
       await audit.record({
         userId: record.userId,
@@ -425,20 +432,27 @@ export function createAuthService(deps: {
       const newHash = await hashPassword(newPassword);
       const now = new Date();
 
-      await db.$transaction([
-        db.passwordResetToken.update({
-          where: { id: record.id },
+      await db.$transaction(async (tx) => {
+        const consumed = await tx.passwordResetToken.updateMany({
+          where: { id: record.id, consumedAt: null },
           data: { consumedAt: now },
-        }),
-        db.user.update({
+        });
+        if (consumed.count !== 1) {
+          throw new AppError({
+            statusCode: 400,
+            code: "INVALID_STATE",
+            message: "Password reset token is invalid or expired",
+          });
+        }
+        await tx.user.update({
           where: { id: record.userId },
           data: { passwordHash: newHash },
-        }),
-        db.userSession.updateMany({
+        });
+        await tx.userSession.updateMany({
           where: { userId: record.userId, revokedAt: null },
           data: { revokedAt: now },
-        }),
-      ]);
+        });
+      });
 
       await audit.record({
         userId: record.userId,

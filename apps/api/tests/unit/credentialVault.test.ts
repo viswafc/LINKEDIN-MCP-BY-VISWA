@@ -55,4 +55,14 @@ describe("CredentialVault (AES-256-GCM)", () => {
       createCredentialVault({ keyBase64: Buffer.from("short").toString("base64"), keyVersion: 1 }),
     ).toThrow(/32 bytes/);
   });
+
+  it("rejects encryption/decryption when key or keyVersion is unavailable", () => {
+    const unconfigured = createCredentialVault({ keyBase64: undefined, keyVersion: 1 });
+    expect(() => unconfigured.encrypt("tok", aad)).toThrow(/not configured/);
+
+    const v1Vault = createCredentialVault({ keyBase64: keyV1, keyVersion: 1 });
+    const encV1 = v1Vault.encrypt("tok", aad);
+    const v2OnlyVault = createCredentialVault({ keyBase64: keyV2, keyVersion: 2 });
+    expect(() => v2OnlyVault.decrypt(encV1, aad)).toThrow(/key version is unavailable/);
+  });
 });

@@ -194,5 +194,107 @@ describe.skipIf(!testDbUrl)(
       });
       expect(credAfter).toBeNull();
     });
+
+    it("enforces atomic single-use OAuth state under concurrency, provider errors, and expiry status", async () => {
+      const config = parseEnv({
+        NODE_ENV: "test",
+        TEST_DATABASE_URL: testDbUrl,
+        SESSION_SECRET: randomBytes(32).toString("hex"),
+        JWT_SIGNING_SECRET: randomBytes(32).toString("hex"),
+        CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+        LINKEDIN_CLIENT_ID: "mock-client-id",
+        LINKEDIN_CLIENT_SECRET: "mock-client-secret",
+        MCP_ENABLED: "false",
+      });
+      const concProvider: LinkedInProviderAdapter = {
+        ...mockProvider,
+        async exchangeAuthorizationCode() {
+          return {
+            access_token: "conc-access-token",
+            expires_in: 3600,
+          };
+        },
+        async fetchUserInfo() {
+          return {
+            sub: `sub-${testPrefix}-conc`,
+          };
+        },
+      };
+      const { app } = createApp({
+        config,
+        logger: createLogger({ level: "silent", nodeEnv: "test" }),
+        db,
+        linkedInProvider: concProvider,
+      });
+
+      const agent = request.agent(app);
+      const reg = await agent.post("/api/v1/auth/register").send({
+        email: `${testPrefix}-conc@example.com`,
+        password: "passphrase-for-concurrency-test-123",
+        displayName: "Concurrency User",
+      });
+      const csrf = reg.body.csrfToken as string;
+
+      // Missing state & provider error paths
+      expect((await agent.get("/api/v1/linkedin/oauth/callback")).status).toBe(400);
+
+      const errConnect = await agent.post("/api/v1/linkedin/connect").set("x-csrf-token", csrf);
+      const errState = new URL(errConnect.body.authorizeUrl as string).searchParams.get("state")!;
+      expect(
+        (
+          await agent
+            .get("/api/v1/linkedin/oauth/callback")
+            .query({ state: errState, error: "access_denied" })
+        ).status,
+      ).toBe(400);
+
+      // Missing code path
+      const noCodeConnect = await agent.post("/api/v1/linkedin/connect").set("x-csrf-token", csrf);
+      const noCodeState = new URL(noCodeConnect.body.authorizeUrl as string).searchParams.get(
+        "state",
+      )!;
+      expect(
+        (await agent.get("/api/v1/linkedin/oauth/callback").query({ state: noCodeState })).status,
+      ).toBe(400);
+
+      // Concurrent callbacks with the same state: exactly one succeeds (200), one fails (400)
+      const concConnect = await agent.post("/api/v1/linkedin/connect").set("x-csrf-token", csrf);
+      const concState = new URL(concConnect.body.authorizeUrl as string).searchParams.get("state")!;
+      const [cb1, cb2] = await Promise.all([
+        agent.get("/api/v1/linkedin/oauth/callback").query({ state: concState, code: "code-1" }),
+        agent.get("/api/v1/linkedin/oauth/callback").query({ state: concState, code: "code-1" }),
+      ]);
+      const statuses = [cb1.status, cb2.status].sort((a, b) => a - b);
+      expect(statuses).toEqual([200, 400]);
+
+      // List accounts & verify expired token flips status to REAUTHORIZATION_REQUIRED
+      const listRes = await agent.get("/api/v1/linkedin/accounts");
+      expect(listRes.status).toBe(200);
+      expect(listRes.body.accounts).toHaveLength(1);
+      const acctId = listRes.body.accounts[0].id as string;
+
+      await db.prisma!.linkedAccount.update({
+        where: { id: acctId },
+        data: { tokenExpiresAt: new Date(Date.now() - 60_000) },
+      });
+
+      const getRes = await agent.get(`/api/v1/linkedin/accounts/${acctId}`);
+      expect(getRes.status).toBe(200);
+      expect(getRes.body.account.status).toBe("REAUTHORIZATION_REQUIRED");
+
+      const permRes = await agent.get(`/api/v1/linkedin/accounts/${acctId}/permissions`);
+      expect(permRes.status).toBe(200);
+      expect(permRes.body.permissions.reauthorizationRequired).toBe(true);
+      expect(permRes.body.permissions.capabilities.canPublishPersonalText).toBe(false);
+
+      // Reauthorize endpoint returns new authorizeUrl for owner
+      const reauthRes = await agent
+        .post(`/api/v1/linkedin/accounts/${acctId}/reauthorize`)
+        .set("x-csrf-token", csrf);
+      expect(reauthRes.status).toBe(200);
+      expect(reauthRes.body.authorizeUrl).toContain(
+        "https://www.linkedin.com/oauth/v2/authorization",
+      );
+    });
   },
 );
