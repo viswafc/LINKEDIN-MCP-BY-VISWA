@@ -12,6 +12,9 @@
     "packages/*",
     "apps/*"
   ],
+  "overrides": {
+    "effect": "^3.22.6"
+  },
   "scripts": {
     "dev": "concurrently -n api,web -c cyan,magenta \"npm run dev --workspace=@linkedin-mcp/api\" \"npm run dev --workspace=@linkedin-mcp/web\"",
     "build": "npm run build --workspace=@linkedin-mcp/shared && npm run build --workspace=@linkedin-mcp/api && npm run build --workspace=@linkedin-mcp/web",
