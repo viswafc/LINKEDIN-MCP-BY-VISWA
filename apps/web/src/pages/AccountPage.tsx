@@ -1,0 +1,262 @@
+import { useCallback, useEffect, useState } from "react";
+import type { LinkedAccountSummary, UserProfile } from "@linkedin-mcp/shared";
+import { StatusBadge } from "../components/StatusBadge.js";
+import {
+  disconnectLinkedInAccount,
+  initiateLinkedInConnect,
+  listLinkedInAccounts,
+  listOAuthGrants,
+  logoutUser,
+  revokeOAuthGrant,
+  type OAuthGrantSummary,
+} from "../services/authApi.js";
+
+interface AccountPageProps {
+  user: UserProfile;
+  csrfToken: string;
+  oauthConfigured: boolean;
+  onLoggedOut: () => void;
+}
+
+export function AccountPage({ user, csrfToken, oauthConfigured, onLoggedOut }: AccountPageProps) {
+  const [accounts, setAccounts] = useState<LinkedAccountSummary[]>([]);
+  const [grants, setGrants] = useState<OAuthGrantSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [accts, grantList] = await Promise.all([listLinkedInAccounts(), listOAuthGrants()]);
+      setAccounts(accts);
+      setGrants(grantList);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load account data");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  async function handleConnectLinkedIn() {
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await initiateLinkedInConnect(csrfToken);
+      window.location.assign(res.authorizeUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to initiate LinkedIn OAuth");
+    }
+  }
+
+  async function handleDisconnect(accountId: string) {
+    setError(null);
+    try {
+      const res = await disconnectLinkedInAccount(accountId, csrfToken);
+      setNotice(res.notice);
+      setConfirmDisconnectId(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to disconnect account");
+    }
+  }
+
+  async function handleRevokeGrant(grantId: string) {
+    setError(null);
+    try {
+      await revokeOAuthGrant(grantId, csrfToken);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to revoke grant");
+    }
+  }
+
+  async function handleLogout(all: boolean) {
+    await logoutUser(csrfToken, all);
+    onLoggedOut();
+  }
+
+  return (
+    <div className="space-y-8">
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-semibold text-slate-900">{user.displayName}</h1>
+            <p className="text-sm text-slate-600">{user.email}</p>
+            <div className="mt-2 flex gap-2">
+              <StatusBadge
+                tone={user.emailVerified ? "success" : "warning"}
+                label={user.emailVerified ? "Email Verified" : "Email Unverified"}
+              />
+              <StatusBadge tone="neutral" label={`Account: ${user.status}`} />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void handleLogout(false)}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-blue-600"
+            >
+              Sign Out
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLogout(true)}
+              className="rounded-md border border-rose-300 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50"
+            >
+              Sign Out All Sessions
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+        >
+          {error}
+        </div>
+      )}
+
+      {notice && (
+        <div
+          role="status"
+          className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900"
+        >
+          {notice}
+        </div>
+      )}
+
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">LinkedIn Connection</h2>
+            <p className="text-sm text-slate-600">
+              Connect via official LinkedIn OAuth 2.0/OIDC. Tokens are encrypted server-side and
+              never exposed to AI clients.
+            </p>
+          </div>
+          {oauthConfigured ? (
+            <button
+              type="button"
+              onClick={() => void handleConnectLinkedIn()}
+              className="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800"
+            >
+              Connect LinkedIn
+            </button>
+          ) : (
+            <StatusBadge tone="warning" label="Configuration Unavailable" />
+          )}
+        </div>
+
+        {loading ? (
+          <p className="mt-4 text-sm text-slate-500">Loading connected accounts...</p>
+        ) : accounts.length === 0 ? (
+          <p className="mt-4 text-sm text-slate-600">No LinkedIn account connected.</p>
+        ) : (
+          <ul className="mt-4 divide-y divide-slate-200">
+            {accounts.map((acct) => (
+              <li key={acct.id} className="py-4">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <p className="font-medium text-slate-900">
+                      {acct.displayName ?? acct.providerSubject}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Scopes: {acct.grantedScopes.join(", ") || "None"}
+                    </p>
+                    {acct.tokenExpiresAt && (
+                      <p className="text-xs text-slate-500">
+                        Expires: {new Date(acct.tokenExpiresAt).toLocaleString()}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <StatusBadge
+                      tone={
+                        acct.status === "CONNECTED"
+                          ? "success"
+                          : acct.status === "REAUTHORIZATION_REQUIRED" || acct.status === "EXPIRED"
+                            ? "warning"
+                            : "neutral"
+                      }
+                      label={acct.status}
+                    />
+                    {acct.status === "REAUTHORIZATION_REQUIRED" && oauthConfigured && (
+                      <button
+                        type="button"
+                        onClick={() => void handleConnectLinkedIn()}
+                        className="rounded-md border border-blue-600 px-2.5 py-1 text-xs font-medium text-blue-700"
+                      >
+                        Reauthorize
+                      </button>
+                    )}
+                    {acct.status !== "DISCONNECTED" &&
+                      (confirmDisconnectId === acct.id ? (
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleDisconnect(acct.id)}
+                            className="rounded-md bg-rose-700 px-2.5 py-1 text-xs font-medium text-white"
+                          >
+                            Confirm Disconnect
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDisconnectId(null)}
+                            className="rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-700"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDisconnectId(acct.id)}
+                          className="rounded-md border border-rose-300 px-2.5 py-1 text-xs font-medium text-rose-700"
+                        >
+                          Disconnect
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <h2 className="text-lg font-semibold text-slate-900">Authorized AI Clients</h2>
+        {grants.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-600">No active AI client OAuth 2.1 grants.</p>
+        ) : (
+          <ul className="mt-4 divide-y divide-slate-200">
+            {grants.map((g) => (
+              <li key={g.id} className="flex items-center justify-between py-3 text-sm">
+                <div>
+                  <p className="font-medium text-slate-900">{g.clientName}</p>
+                  <p className="text-xs text-slate-500">Scopes: {g.scopes.join(", ")}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleRevokeGrant(g.id)}
+                  className="rounded-md border border-rose-300 px-2.5 py-1 text-xs font-medium text-rose-700"
+                >
+                  Revoke Access
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
