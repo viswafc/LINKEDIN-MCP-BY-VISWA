@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { parseEnv } from "../../src/config/env.js";
+
+describe("parseEnv", () => {
+  it("parses valid development configuration", () => {
+    const config = parseEnv({
+      NODE_ENV: "development",
+      PORT: "3000",
+      DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/linkedin_mcp_dev",
+    });
+
+    expect(config.NODE_ENV).toBe("development");
+    expect(config.PORT).toBe(3000);
+    expect(config.HOST).toBe("127.0.0.1");
+    expect(config.MCP_ENABLED).toBe(true);
+    expect(config.effectiveDatabaseUrl).toContain("linkedin_mcp_dev");
+  });
+
+  it("rejects missing DATABASE_URL outside test environment", () => {
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "development",
+      }),
+    ).toThrow(/DATABASE_URL/);
+  });
+
+  it("rejects invalid port numbers", () => {
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "test",
+        PORT: "99999",
+      }),
+    ).toThrow(/PORT/);
+  });
+
+  it("rejects unsafe production settings (wildcard CORS and unauthenticated MCP)", () => {
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:super_secret_pw@db.example.com:5432/prod",
+        CORS_ALLOWED_ORIGINS: "*",
+        MCP_ENABLED: "true",
+      }),
+    ).toThrow(/Wildcard '\*' CORS origin is forbidden in production/);
+
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:super_secret_pw@db.example.com:5432/prod",
+        CORS_ALLOWED_ORIGINS: "https://app.example.com",
+        MCP_ENABLED: "true",
+      }),
+    ).toThrow(/MCP_ENABLED=false/);
+  });
+
+  it("never echoes secret DATABASE_URL values in validation error messages", () => {
+    const secretPassword = "very-secret-db-password-98765";
+    let caughtMessage = "";
+    try {
+      parseEnv({
+        NODE_ENV: "production",
+        DATABASE_URL: `postgresql://postgres:${secretPassword}@db.example.com:5432/prod`,
+        MCP_ENABLED: "true",
+      });
+    } catch (err) {
+      caughtMessage = err instanceof Error ? err.message : String(err);
+    }
+
+    expect(caughtMessage).not.toContain(secretPassword);
+  });
+});
