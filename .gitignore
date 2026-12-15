@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build artifacts
+dist/
+build/
+*.tsbuildinfo
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Coverage and test reports
+coverage/
+.vitest/
+test-results/
+
+# Local database & generated artifacts
+prisma/generated/
+*.sqlite
+*.db
+pgdata/
+
+# Logs and temporary files
+logs/
+*.log
+tmp/
+temp/
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
