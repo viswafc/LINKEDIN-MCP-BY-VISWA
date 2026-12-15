@@ -230,7 +230,7 @@ describe.skipIf(!testDbUrl)(
       const agent = request.agent(app);
       const reg = await agent.post("/api/v1/auth/register").send({
         email: `${testPrefix}-conc@example.com`,
-        password: "passphrase-for-concurrency-test-123",
+        password: randomBytes(16).toString("hex"),
         displayName: "Concurrency User",
       });
       const csrf = reg.body.csrfToken as string;

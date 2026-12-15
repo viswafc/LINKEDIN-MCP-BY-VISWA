@@ -186,7 +186,7 @@ describe.skipIf(!testDbUrl)("User Authentication & Session Lifecycle (Live Postg
     const { app } = makeApp();
     emailAdapter.clear();
     const email = `${testPrefix}-hardening@example.com`;
-    const password = "correct-horse-battery-staple-99";
+    const password = randomBytes(16).toString("hex");
 
     const agent1 = request.agent(app);
     const reg = await agent1.post("/api/v1/auth/register").send({
@@ -293,7 +293,7 @@ describe.skipIf(!testDbUrl)("User Authentication & Session Lifecycle (Live Postg
     const agent = request.agent(app);
     await agent.post("/api/v1/auth/register").send({
       email: `${testPrefix}-csrf@example.com`,
-      password: "csrf-mismatch-passphrase-123",
+      password: randomBytes(16).toString("hex"),
       displayName: "CSRF User",
     });
     const badCsrf = await agent.post("/api/v1/auth/logout").set("x-csrf-token", "wrong-csrf-token");
