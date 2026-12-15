@@ -14,6 +14,6 @@ Thank you for your interest in contributing!
 4. Never commit `.env` files, API tokens, or real LinkedIn credentials.
 5. Keep Phase boundaries respected: do not introduce fake LinkedIn publishing stubs or bypass human approval invariants.
 
-## Licensing Notice
+## Licensing
 
-MIT is the proposed license, pending owner confirmation. No license grant is implied until a `LICENSE` file is added by the repository owner.
+This project is licensed under the [MIT License](LICENSE). Third-party dependencies remain subject to their own respective licenses.

@@ -1,6 +1,7 @@
 {
   "name": "linkedin-mcp-by-viswa",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "Connect once. Manage through any compatible AI. — Phase 1 Foundation",
   "type": "module",

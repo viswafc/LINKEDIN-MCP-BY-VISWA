@@ -163,7 +163,7 @@ See [docs/phase-1/04_LOCAL_SETUP_GUIDE.md](docs/phase-1/04_LOCAL_SETUP_GUIDE.md)
 
 ## Contribution and licensing
 
-Use focused branches, descriptive commits, reviewed pull requests and tests. Report security vulnerabilities privately to the maintainer rather than publishing secrets or exploit details in issues. MIT is the proposed license, pending confirmation; no license grant is implied until a LICENSE file is added.
+Use focused branches, descriptive commits, reviewed pull requests and tests. Report security vulnerabilities privately to the maintainer rather than publishing secrets or exploit details in issues. Licensed under the [MIT License](LICENSE). Third-party dependencies remain subject to their respective licenses.
 
 ## Official references
 
