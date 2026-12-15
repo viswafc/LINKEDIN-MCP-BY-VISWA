@@ -60,7 +60,12 @@ describe("MCP Streamable HTTP Foundation", () => {
 
     const toolsResult = await client.listTools();
     const toolNames = toolsResult.tools.map((t) => t.name);
-    expect(toolNames).toEqual(["get_system_info", "get_service_status"]);
+    expect(toolNames).toEqual([
+      "get_system_info",
+      "get_service_status",
+      "get_account_info",
+      "check_permissions",
+    ]);
 
     const sysResult = await client.callTool({ name: "get_system_info", arguments: {} });
     expect(sysResult.isError).toBeFalsy();
@@ -141,10 +146,14 @@ describe("MCP Streamable HTTP Foundation", () => {
 
   it("does not expose /mcp when MCP_ENABLED is false", async () => {
     const request = (await import("supertest")).default;
+    const { randomBytes } = await import("node:crypto");
     const config = parseEnv({
       NODE_ENV: "production",
       DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/prod",
       CORS_ALLOWED_ORIGINS: "https://app.example.com",
+      SESSION_SECRET: "a".repeat(32),
+      JWT_SIGNING_SECRET: "b".repeat(32),
+      CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
       MCP_ENABLED: "false",
     });
     const logger = createLogger({ level: "silent", nodeEnv: "test" });

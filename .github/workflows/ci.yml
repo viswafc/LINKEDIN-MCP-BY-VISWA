@@ -33,6 +33,8 @@ jobs:
       NODE_ENV: test
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/linkedin_mcp_test?schema=public
       TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/linkedin_mcp_test?schema=public
+      SESSION_SECRET: ci-only-session-secret-not-used-in-production-0001
+      JWT_SIGNING_SECRET: ci-only-jwt-signing-secret-not-used-in-prod-0002
 
     steps:
       - name: Checkout repository

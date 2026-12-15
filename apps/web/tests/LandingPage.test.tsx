@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
+import { LandingPage } from "../src/pages/LandingPage.js";
 
 describe("Web Application Foundation", () => {
   it("renders loading state, accessible navigation, and live backend connectivity", async () => {
@@ -69,7 +70,7 @@ describe("Web Application Foundation", () => {
       }),
     );
 
-    render(<App />);
+    render(<LandingPage />);
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(/Backend unreachable/);
@@ -125,7 +126,7 @@ describe("Web Application Foundation", () => {
     });
 
     vi.stubGlobal("fetch", fetchMock);
-    render(<App />);
+    render(<LandingPage />);
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(/HTTP 500/);

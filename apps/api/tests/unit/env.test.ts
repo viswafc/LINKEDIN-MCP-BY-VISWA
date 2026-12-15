@@ -48,9 +48,13 @@ describe("parseEnv", () => {
         NODE_ENV: "production",
         DATABASE_URL: "postgresql://user:super_secret_pw@db.example.com:5432/prod",
         CORS_ALLOWED_ORIGINS: "https://app.example.com",
+        SESSION_SECRET: "a".repeat(32),
+        JWT_SIGNING_SECRET: "b".repeat(32),
+        CREDENTIAL_ENCRYPTION_KEY: "c".repeat(44),
         MCP_ENABLED: "true",
+        MCP_REQUIRE_AUTH: "false",
       }),
-    ).toThrow(/MCP_ENABLED=false/);
+    ).toThrow(/MCP_REQUIRE_AUTH=false/);
 
     expect(() =>
       parseEnv({
@@ -59,6 +63,9 @@ describe("parseEnv", () => {
         APP_BASE_URL: "http://example.com",
         DATABASE_URL: "postgresql://user:super_secret_pw@db.example.com:5432/prod",
         CORS_ALLOWED_ORIGINS: "https://app.example.com",
+        SESSION_SECRET: "a".repeat(32),
+        JWT_SIGNING_SECRET: "b".repeat(32),
+        CREDENTIAL_ENCRYPTION_KEY: "c".repeat(44),
         MCP_ENABLED: "false",
       }),
     ).toThrow(/HTTPS/);
