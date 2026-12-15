@@ -24,7 +24,7 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "npm run typecheck --workspace=@linkedin-mcp/shared && npm run typecheck --workspace=@linkedin-mcp/api && npm run typecheck --workspace=@linkedin-mcp/web",
+    "typecheck": "npm run build --workspace=@linkedin-mcp/shared && npm run typecheck --workspace=@linkedin-mcp/api && npm run typecheck --workspace=@linkedin-mcp/web",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "db:generate": "prisma generate",
