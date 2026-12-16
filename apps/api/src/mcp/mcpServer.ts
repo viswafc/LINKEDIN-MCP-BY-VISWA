@@ -889,13 +889,21 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
     {
       title: "Ingest Media from Chat",
       description:
-        "Ingests an image/media payload from chat (base64Data or public HTTPS sourceUrl), validates magic bytes and quotas, stores in persistent object storage if configured, initializes/uploads to LinkedIn, and optionally attaches it to an existing draft (requires draft:write scope).",
+        "Ingests an image/media payload from chat (ChatGPT imageFile attachment, base64Data, or public HTTPS sourceUrl), validates magic bytes and quotas, stores in persistent object storage, initializes/uploads to LinkedIn, and optionally attaches it to an existing draft (requires draft:write scope).",
       inputSchema: z
         .object({
           linkedAccountId: z.string().uuid(),
           mediaType: z.enum(["IMAGE", "VIDEO", "DOCUMENT"]).default("IMAGE"),
-          fileName: z.string().trim().min(1).max(255),
-          mimeType: z.string().trim().min(1).max(100),
+          fileName: z.string().trim().min(1).max(255).optional(),
+          mimeType: z.string().trim().min(1).max(100).optional(),
+          imageFile: z
+            .object({
+              file_id: z.string().min(1),
+              download_url: z.string().url(),
+              name: z.string().min(1).optional(),
+              mime_type: z.string().min(1).optional(),
+            })
+            .optional(),
           base64Data: z.string().min(1).optional(),
           sourceUrl: z.string().url().optional(),
           draftId: z.string().uuid().optional(),
@@ -911,22 +919,37 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
         idempotentHint: false,
         openWorldHint: false,
       },
+      _meta: {
+        "openai/fileParams": ["imageFile"],
+      },
     },
-    async ({ linkedAccountId, mediaType, fileName, mimeType, base64Data, sourceUrl, draftId }) =>
+    async ({
+      linkedAccountId,
+      mediaType,
+      fileName,
+      mimeType,
+      imageFile,
+      base64Data,
+      sourceUrl,
+      draftId,
+    }) =>
       runAuthorizedTool(
         authInfo,
         "draft:write",
         "ingest_media_from_chat",
         audit,
         async (userId) => {
+          const effectiveSourceUrl = imageFile?.download_url ?? sourceUrl;
+          const effectiveFileName = fileName ?? imageFile?.name ?? "chat-upload.png";
+          const effectiveMimeType = mimeType ?? imageFile?.mime_type ?? "image/png";
           const ingested = await mediaService.ingestFromChat({
             userId,
             linkedAccountId,
             mediaType,
-            fileName,
-            mimeType,
+            fileName: effectiveFileName,
+            mimeType: effectiveMimeType,
             ...(base64Data ? { base64Data } : {}),
-            ...(sourceUrl ? { sourceUrl } : {}),
+            ...(effectiveSourceUrl ? { sourceUrl: effectiveSourceUrl } : {}),
           });
           let attachedDraft = null;
           if (draftId) {
