@@ -7,8 +7,8 @@
 - **Project:** LINKEDIN MCP BY VISWA — _"Connect once. Manage through any compatible AI."_
 - **Owner:** VISWA AG (`viswafc`) | **License:** MIT (`LICENSE`)
 - **Repo:** `https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA.git`
-- **Current Branch:** `feat/workflow-optimization-and-ci` (stacked on PR #10 ← PR #9 ← `main` @ `697d818`)
-- **Current Milestone:** **Session Continuity, Workflow Optimization & CI Docker Smoke Ready** (`HANDOVER.md`, `DEVELOPMENT_PERFORMANCE.md`, `npm run verify:milestone`, CI `docker-smoke`, PG advisory lock for OAuth keys)
+- **Current Branch:** `feat/container-e2e-and-public-readiness` (branched from `main` @ `99ccdee`; PRs `#3`–`#11` merged)
+- **Current Milestone:** **Container Runtime Verification, CIMD & Deployment Plan Finalized** (`LINKEDIN_LIVE_PUBLISH_ENABLED=false`, public MCP disabled locally)
 
 ## 2. Live Environment & Verified Baseline
 

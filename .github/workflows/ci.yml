@@ -142,3 +142,49 @@ jobs:
           USER_INFO=$(docker run --rm --entrypoint id linkedin-mcp-api:ci)
           echo "$USER_INFO"
           echo "$USER_INFO" | grep -q "appuser"
+
+      - name: Run full container runtime & persistence verification
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-postgres-password
+          POSTGRES_DB: linkedin_mcp_prod
+          APP_BASE_URL: https://mcp.example.com
+          WEB_BASE_URL: https://mcp.example.com
+          CORS_ALLOWED_ORIGINS: https://mcp.example.com
+          MCP_ALLOWED_HOSTS: mcp.example.com
+          SESSION_SECRET: ci-only-session-secret-not-used-in-production-0001
+          JWT_SIGNING_SECRET: ci-only-jwt-signing-secret-not-used-in-prod-0002
+          CREDENTIAL_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d postgres
+          for i in $(seq 1 20); do
+            if docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T postgres pg_isready -U postgres -d linkedin_mcp_prod; then
+              break
+            fi
+            sleep 2
+          done
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps -e DATABASE_URL="postgresql://postgres:ci-only-postgres-password@postgres:5432/linkedin_mcp_prod?schema=public" api npx prisma migrate deploy
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d api web
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3000/health/ready >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3000/health/live | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:3000/health/ready | grep -q '"database":"up"'
+          curl -fsS http://127.0.0.1:3000/.well-known/oauth-authorization-server | grep -q '"jwks_uri"'
+          JWKS_BEFORE=$(curl -fsS http://127.0.0.1:3000/.well-known/jwks.json)
+          echo "$JWKS_BEFORE" | grep -q '"kid"'
+          curl -fsS http://127.0.0.1:5173/ | grep -qi "LINKEDIN MCP BY VISWA"
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml logs api | grep -q "server_started"
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml restart postgres api
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3000/health/ready >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          JWKS_AFTER=$(curl -fsS http://127.0.0.1:3000/.well-known/jwks.json)
+          test "$JWKS_BEFORE" = "$JWKS_AFTER"
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml down -v
