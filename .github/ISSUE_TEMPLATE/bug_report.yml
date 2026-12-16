@@ -1,0 +1,23 @@
+name: Bug Report
+description: Report a reproducible defect in LINKEDIN MCP BY VISWA
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description
+      description: Clear description of the bug. Never paste credentials, tokens, or .env values.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps
+      placeholder: "1. Start server\n2. Call endpoint or MCP tool\n3. Observed error"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment (OS, Node.js, PostgreSQL version)
+      placeholder: "Windows 11 / Node 22 / PostgreSQL 16"

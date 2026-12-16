@@ -1,0 +1,11 @@
+name: Feature Request
+description: Propose an enhancement compatible with official LinkedIn APIs and MCP specs
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use Case & Official API Scope
+      description: Describe the capability and confirm whether it relies solely on official LinkedIn APIs.
+    validations:
+      required: true

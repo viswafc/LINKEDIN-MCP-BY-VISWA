@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to **LINKEDIN MCP BY VISWA** are documented in this file.
+
+## [0.8.0] — Phase 8 (Public Distribution Preparation, Stacked on PR #7)
+
+- Added cross-platform `npm run setup` (`scripts/setup-local.mjs`) and `npm run doctor` (`scripts/doctor.mjs`) CLI diagnostics.
+- Added open-source templates (`.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md`), `CHANGELOG.md`, `PROJECT_STATUS.md`, Privacy Policy Draft, Installation/Troubleshooting Guide (Windows/macOS/Linux), and full 21-tool MCP/API Reference.
+
+## [0.7.0] — Phase 7 (Production Readiness, PR #7)
+
+- Hardened multi-stage non-root [Dockerfile](Dockerfile) (`--omit=dev`, `HEALTHCHECK`, unprivileged Nginx web stage).
+- Added [docker-compose.prod.yml](docker-compose.prod.yml) and TLS 1.2/1.3 reverse proxy [deploy/nginx.conf](deploy/nginx.conf).
+- Added privacy-safe `GET /api/v1/system/metrics`, webhook email delivery adapter (`EMAIL_DELIVERY_MODE=webhook`), `DELETE /api/v1/auth/account` deletion flow, credential key-rotation tests, and 18-domain Phase 7 Security & Operations documentation.
+
+## [0.6.0] — Phase 6 (Advanced Content Management & Product Frontend, PR #6)
+
+- Added persistent `scheduled_publications` & `media_assets` Prisma models, atomic worker claiming with execution leases, `reconcileStaleSchedules()`, durable scheduling approval binding (`intendedScheduledForUtc` + `intendedTimezone`), auto-cancellation on draft edits/archives or LinkedIn disconnect, and `cleanupAbandonedMedia()`.
+- Built full responsive Light/Dark product frontend (`IntegrationsPage`, `CalendarAndMediaPage`, enhanced `AccountPage` & `LandingPage`) backed by real REST endpoints.
+
+## [0.5.0] — Phase 5 (AI Platform Interoperability, PR #5)
+
+- Added `GET /api/v1/system/integrations`, `GET /api/v1/system/integrations/config`, and OpenAPI 3.1 REST fallback (`/api/v1/openapi.json`) with client config examples for Cursor, VS Code, Gemini CLI, Claude, and ChatGPT.
+
+## [0.4.0] — Phase 4 (Universal Authenticated MCP Server, PR #4)
+
+- Expanded Streamable HTTP MCP server (`16` -> `21` tools + `linkedin://capabilities` resource), hardened OAuth 2.1 PKCE S256 scope allowlists, consent flows, and non-bypassable human approval gates.
+
+## [0.3.0] — Phase 3 (Publishing Engine, PR #3)
+
+- Implemented immutable draft versioning, exact previews, single-use SHA-256 human approvals, idempotent LinkedIn publishing orchestrator, crash recovery (`OUTCOME_UNKNOWN` safe handling), and React publishing workspace (`LINKEDIN_LIVE_PUBLISH_ENABLED=false` pending Milestone 3.12 approval).
+
+## [0.1.0–0.2.0] — Phases 0–2 (`main`)
+
+- Completed official API feasibility research, TypeScript npm workspace monorepo, Argon2id user authentication, AES-256-GCM credential vault, MIT license, and verified live Gate C LinkedIn OAuth consent (`openid`, `profile`, `email`, `w_member_social`).
