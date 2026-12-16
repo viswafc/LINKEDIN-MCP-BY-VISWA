@@ -65,7 +65,27 @@ describe("MCP Streamable HTTP Foundation", () => {
       "get_service_status",
       "get_account_info",
       "check_permissions",
+      "list_drafts",
+      "get_draft",
+      "get_draft_versions",
+      "preview_post",
+      "create_draft",
+      "update_draft",
+      "delete_draft",
+      "request_publication_approval",
+      "get_approval_status",
+      "get_publication_status",
+      "list_publications",
+      "publish_post",
     ]);
+
+    const resources = await client.listResources();
+    expect(resources.resources.map((r) => r.uri)).toContain("linkedin://capabilities");
+    const capRead = await client.readResource({ uri: "linkedin://capabilities" });
+    expect(JSON.stringify(capRead.contents)).toContain("AI clients cannot self-approve posts");
+
+    const unauthDraft = await client.callTool({ name: "list_drafts", arguments: {} });
+    expect(unauthDraft.isError).toBe(true);
 
     const sysResult = await client.callTool({ name: "get_system_info", arguments: {} });
     expect(sysResult.isError).toBeFalsy();
@@ -99,7 +119,9 @@ describe("MCP Streamable HTTP Foundation", () => {
     expect(invalidArgsRes.isError).toBe(true);
     expect(JSON.stringify(invalidArgsRes.content)).toContain("Input validation error");
 
-    await expect(client.callTool({ name: "publish_post", arguments: {} })).rejects.toThrow();
+    await expect(client.callTool({ name: "unknown_tool_xyz", arguments: {} })).rejects.toThrow();
+    const badPublish = await client.callTool({ name: "publish_post", arguments: {} });
+    expect(badPublish.isError).toBe(true);
 
     const unauthAcct = await client.callTool({ name: "get_account_info", arguments: {} });
     expect(unauthAcct.isError).toBe(true);

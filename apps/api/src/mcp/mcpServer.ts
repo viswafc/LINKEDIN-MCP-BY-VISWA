@@ -3,9 +3,18 @@ import { toNodeHandler, type NodeMcpRequestHandler } from "@modelcontextprotocol
 import {
   APP_NAME,
   APP_VERSION,
+  ApprovalRequestToolOutputSchema,
+  ApprovalSummarySchema,
   CURRENT_PHASE,
+  DraftSummarySchema,
+  DraftVersionSchema,
+  LINKEDIN_POST_MAX_LENGTH,
   LinkedAccountPermissionsSchema,
   LinkedAccountSummarySchema,
+  PostVisibilitySchema,
+  PreviewResponseSchema,
+  PublicationStatusSchema,
+  PublicationSummarySchema,
   ServiceStatusToolOutputSchema,
   SystemInfoResponseSchema,
   type ServiceStatusToolOutput,
@@ -13,8 +22,14 @@ import {
 import type { Logger } from "pino";
 import { z } from "zod";
 import type { AppConfig } from "../config/env.js";
+import { AppError } from "../core/errors.js";
 import type { DatabaseClient } from "../infrastructure/database.js";
+import type { ApprovalService } from "../modules/approvals/approval.service.js";
+import type { AuditService } from "../modules/audit/audit.service.js";
+import type { DraftService } from "../modules/drafts/draft.service.js";
 import type { LinkedInService } from "../modules/linkedin/linkedin.service.js";
+import type { PreviewService } from "../modules/previews/preview.service.js";
+import type { PublishingService } from "../modules/publishing/publishing.service.js";
 import { buildSystemInfoPayload } from "../modules/system/system.routes.js";
 
 export interface McpRuntime {
@@ -22,31 +37,136 @@ export interface McpRuntime {
   close(): Promise<void>;
 }
 
-function resolveAuthenticatedUser(
-  authInfo: { scopes?: string[]; extra?: Record<string, unknown> } | undefined,
-  requiredScope: string,
-): string | null {
-  if (!authInfo?.extra || typeof authInfo.extra["userId"] !== "string") {
-    return null;
-  }
-  const scopes = authInfo.scopes ?? [];
-  if (!scopes.includes(requiredScope)) {
-    return null;
-  }
-  return authInfo.extra["userId"];
+export interface McpServerDeps {
+  config: AppConfig;
+  db: DatabaseClient;
+  linkedInService: LinkedInService;
+  draftService: DraftService;
+  previewService: PreviewService;
+  approvalService: ApprovalService;
+  publishingService: PublishingService;
+  audit: AuditService;
+  startedAtMs: number;
 }
 
-export function createPhase2McpServer(
-  config: AppConfig,
-  db: DatabaseClient,
-  linkedInService: LinkedInService,
-  startedAtMs: number,
-  authInfo?: { scopes?: string[]; extra?: Record<string, unknown> },
-): McpServer {
+export type McpAuthInfo = { scopes?: string[]; extra?: Record<string, unknown> } | undefined;
+
+type ToolResult<T> =
+  | { content: [{ type: "text"; text: string }]; structuredContent: T }
+  | { content: [{ type: "text"; text: string }]; isError: true };
+
+function resolveAuthenticatedUser(
+  authInfo: McpAuthInfo,
+  requiredScope: string,
+): { userId: string | null; authorized: boolean } {
+  const userId =
+    authInfo?.extra && typeof authInfo.extra["userId"] === "string"
+      ? authInfo.extra["userId"]
+      : null;
+  if (!userId) {
+    return { userId: null, authorized: false };
+  }
+  const scopes = authInfo?.scopes ?? [];
+  return { userId, authorized: scopes.includes(requiredScope) };
+}
+
+async function runAuthorizedTool<T extends Record<string, unknown>>(
+  authInfo: McpAuthInfo,
+  requiredScope: string,
+  toolName: string,
+  audit: AuditService,
+  fn: (userId: string) => Promise<T>,
+): Promise<ToolResult<T>> {
+  const { userId, authorized } = resolveAuthenticatedUser(authInfo, requiredScope);
+  if (!userId || !authorized) {
+    if (userId) {
+      await audit.record({
+        userId,
+        eventType: "MCP_TOOL_DENIED",
+        actorType: "MCP_CLIENT",
+        targetResourceType: "mcp_tool",
+        targetResourceId: toolName,
+        outcome: "DENIED",
+        metadata: { requiredScope },
+      });
+    }
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Authentication and ${requiredScope} scope are required for ${toolName}.`,
+        },
+      ],
+      isError: true,
+    };
+  }
+
+  try {
+    const output = await fn(userId);
+    return {
+      content: [{ type: "text", text: JSON.stringify(output, null, 2) }],
+      structuredContent: output,
+    };
+  } catch (err) {
+    const safeText =
+      err instanceof AppError
+        ? `[${err.code}] ${err.message}`
+        : `Internal error while executing ${toolName}.`;
+    return {
+      content: [{ type: "text", text: safeText }],
+      isError: true,
+    };
+  }
+}
+
+export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuthInfo): McpServer {
+  const {
+    config,
+    db,
+    linkedInService,
+    draftService,
+    previewService,
+    approvalService,
+    publishingService,
+    audit,
+    startedAtMs,
+  } = deps;
+
   const server = new McpServer({
     name: APP_NAME,
     version: APP_VERSION,
   });
+
+  server.registerResource(
+    "capabilities",
+    "linkedin://capabilities",
+    {
+      title: "Platform Capabilities & Approval Policy",
+      description:
+        "Documents supported LinkedIn operations, least-privilege scopes, and the mandatory human approval invariant.",
+      mimeType: "application/json",
+    },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          text: JSON.stringify(
+            {
+              name: APP_NAME,
+              version: APP_VERSION,
+              phase: CURRENT_PHASE,
+              maxPostCharacters: LINKEDIN_POST_MAX_LENGTH,
+              livePublishingEnabled: config.LINKEDIN_LIVE_PUBLISH_ENABLED,
+              humanApprovalInvariant:
+                "AI clients cannot self-approve posts. All publications require a human-issued, single-use, time-bounded approval via the authenticated web session.",
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    }),
+  );
 
   server.registerTool(
     "get_system_info",
@@ -97,18 +217,16 @@ export function createPhase2McpServer(
           phase: CURRENT_PHASE,
           uptimeSeconds: Number(((Date.now() - startedAtMs) / 1000).toFixed(2)),
         },
-        database: {
-          status: dbStatus,
-        },
+        database: { status: dbStatus },
         linkedin: {
           available: false,
-          oauthConfigured: false,
-          message:
-            "LinkedIn publishing, scheduling, and analytics are not implemented in Phase 2 (OAuth & account connection only).",
+          oauthConfigured: config.linkedinConfigured,
+          message: config.LINKEDIN_LIVE_PUBLISH_ENABLED
+            ? "LinkedIn publishing flag is enabled locally."
+            : "Live LinkedIn publishing is disabled by default (LINKEDIN_LIVE_PUBLISH_ENABLED=false); drafting, previews, approvals, and mocked verification are operational.",
         },
         timestamp: new Date().toISOString(),
       };
-
       return {
         content: [{ type: "text", text: JSON.stringify(output, null, 2) }],
         structuredContent: output,
@@ -121,11 +239,9 @@ export function createPhase2McpServer(
     {
       title: "Get LinkedIn Account Info",
       description:
-        "Returns sanitized LinkedIn account connection metadata owned by the authenticated user (requires OAuth 2.1 account:read scope; never exposes tokens).",
+        "Returns sanitized LinkedIn account connection metadata owned by the authenticated user (requires account:read scope; never exposes tokens).",
       inputSchema: z.object({ accountId: z.string().uuid().optional() }).strict(),
-      outputSchema: z.object({
-        accounts: z.array(LinkedAccountSummarySchema),
-      }),
+      outputSchema: z.object({ accounts: z.array(LinkedAccountSummarySchema) }),
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -133,29 +249,12 @@ export function createPhase2McpServer(
         openWorldHint: false,
       },
     },
-    async ({ accountId }) => {
-      const userId = resolveAuthenticatedUser(authInfo, "account:read");
-      if (!userId) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: "Authentication and account:read scope are required to read linked accounts.",
-            },
-          ],
-          isError: true,
-        };
-      }
-
-      const accounts = accountId
-        ? [await linkedInService.getAccount(userId, accountId)]
-        : await linkedInService.listAccounts(userId);
-      const output = { accounts };
-      return {
-        content: [{ type: "text", text: JSON.stringify(output, null, 2) }],
-        structuredContent: output,
-      };
-    },
+    async ({ accountId }) =>
+      runAuthorizedTool(authInfo, "account:read", "get_account_info", audit, async (userId) => ({
+        accounts: accountId
+          ? [await linkedInService.getAccount(userId, accountId)]
+          : await linkedInService.listAccounts(userId),
+      })),
   );
 
   server.registerTool(
@@ -163,7 +262,7 @@ export function createPhase2McpServer(
     {
       title: "Check LinkedIn Account Permissions",
       description:
-        "Returns granted LinkedIn scopes and derived capabilities for an owned LinkedIn account (requires OAuth 2.1 account:read scope).",
+        "Returns granted LinkedIn scopes and derived capabilities for an owned LinkedIn account (requires account:read scope).",
       inputSchema: z.object({ accountId: z.string().uuid() }).strict(),
       outputSchema: LinkedAccountPermissionsSchema,
       annotations: {
@@ -173,50 +272,414 @@ export function createPhase2McpServer(
         openWorldHint: false,
       },
     },
-    async ({ accountId }) => {
-      const userId = resolveAuthenticatedUser(authInfo, "account:read");
-      if (!userId) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: "Authentication and account:read scope are required to check permissions.",
-            },
-          ],
-          isError: true,
-        };
-      }
+    async ({ accountId }) =>
+      runAuthorizedTool(authInfo, "account:read", "check_permissions", audit, (userId) =>
+        linkedInService.getAccountPermissions(userId, accountId),
+      ),
+  );
 
-      const permissions = await linkedInService.getAccountPermissions(userId, accountId);
-      return {
-        content: [{ type: "text", text: JSON.stringify(permissions, null, 2) }],
-        structuredContent: permissions,
-      };
+  server.registerTool(
+    "list_drafts",
+    {
+      title: "List Post Drafts",
+      description:
+        "Lists LinkedIn post drafts owned by the authenticated user (requires draft:read scope).",
+      inputSchema: z
+        .object({
+          status: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
+          limit: z.number().int().min(1).max(50).optional(),
+          offset: z.number().int().min(0).optional(),
+        })
+        .strict(),
+      outputSchema: z.object({ drafts: z.array(DraftSummarySchema) }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
+    async ({ status, limit, offset }) =>
+      runAuthorizedTool(authInfo, "draft:read", "list_drafts", audit, async (userId) => ({
+        drafts: await draftService.listDrafts(userId, {
+          ...(status ? { status } : {}),
+          ...(limit !== undefined ? { limit } : {}),
+          ...(offset !== undefined ? { offset } : {}),
+        }),
+      })),
+  );
+
+  server.registerTool(
+    "get_draft",
+    {
+      title: "Get Post Draft",
+      description:
+        "Retrieves a single LinkedIn post draft owned by the authenticated user (requires draft:read scope).",
+      inputSchema: z.object({ draftId: z.string().uuid() }).strict(),
+      outputSchema: z.object({ draft: DraftSummarySchema }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ draftId }) =>
+      runAuthorizedTool(authInfo, "draft:read", "get_draft", audit, async (userId) => ({
+        draft: await draftService.getDraft(userId, draftId),
+      })),
+  );
+
+  server.registerTool(
+    "get_draft_versions",
+    {
+      title: "Get Draft Version History",
+      description:
+        "Lists immutable historical versions of an owned LinkedIn post draft (requires draft:read scope).",
+      inputSchema: z.object({ draftId: z.string().uuid() }).strict(),
+      outputSchema: z.object({ versions: z.array(DraftVersionSchema) }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ draftId }) =>
+      runAuthorizedTool(authInfo, "draft:read", "get_draft_versions", audit, async (userId) => ({
+        versions: await draftService.listVersions(userId, draftId),
+      })),
+  );
+
+  server.registerTool(
+    "preview_post",
+    {
+      title: "Preview Post Content",
+      description:
+        "Generates an exact unpublished LinkedIn post preview and validates character length and account permissions (requires draft:read scope).",
+      inputSchema: z
+        .object({
+          draftId: z.string().uuid(),
+          versionId: z.string().uuid().optional(),
+        })
+        .strict(),
+      outputSchema: z.object({ preview: PreviewResponseSchema }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ draftId, versionId }) =>
+      runAuthorizedTool(authInfo, "draft:read", "preview_post", audit, async (userId) => ({
+        preview: await previewService.generatePreview({
+          userId,
+          draftId,
+          ...(versionId ? { versionId } : {}),
+        }),
+      })),
+  );
+
+  server.registerTool(
+    "create_draft",
+    {
+      title: "Create Post Draft",
+      description:
+        "Creates an unpublished LinkedIn post draft (version 1) for an owned LinkedIn account without publishing (requires draft:write scope).",
+      inputSchema: z
+        .object({
+          linkedAccountId: z.string().uuid(),
+          text: z.string(),
+          visibility: PostVisibilitySchema.default("PUBLIC"),
+        })
+        .strict(),
+      outputSchema: z.object({ draft: DraftSummarySchema }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ linkedAccountId, text, visibility }) =>
+      runAuthorizedTool(authInfo, "draft:write", "create_draft", audit, async (userId) => ({
+        draft: await draftService.createDraft({
+          userId,
+          linkedAccountId,
+          text,
+          visibility,
+        }),
+      })),
+  );
+
+  server.registerTool(
+    "update_draft",
+    {
+      title: "Update Post Draft",
+      description:
+        "Creates a new immutable draft version using optimistic concurrency control and automatically revokes any pending publication approvals (requires draft:write scope).",
+      inputSchema: z
+        .object({
+          draftId: z.string().uuid(),
+          expectedVersionCount: z.number().int().positive(),
+          linkedAccountId: z.string().uuid().optional(),
+          text: z.string().optional(),
+          visibility: PostVisibilitySchema.optional(),
+        })
+        .strict(),
+      outputSchema: z.object({ draft: DraftSummarySchema }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ draftId, expectedVersionCount, linkedAccountId, text, visibility }) =>
+      runAuthorizedTool(authInfo, "draft:write", "update_draft", audit, async (userId) => ({
+        draft: await draftService.updateDraft({
+          userId,
+          draftId,
+          expectedVersionCount,
+          ...(linkedAccountId !== undefined ? { linkedAccountId } : {}),
+          ...(text !== undefined ? { text } : {}),
+          ...(visibility !== undefined ? { visibility } : {}),
+        }),
+      })),
+  );
+
+  server.registerTool(
+    "delete_draft",
+    {
+      title: "Archive or Delete Draft",
+      description:
+        "Archives (default) or deletes an unpublished owned draft. Drafts linked to publications can only be archived (requires draft:write scope).",
+      inputSchema: z
+        .object({
+          draftId: z.string().uuid(),
+          archiveOnly: z.boolean().default(true),
+        })
+        .strict(),
+      outputSchema: z.object({ status: z.enum(["ARCHIVED", "DELETED"]) }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ draftId, archiveOnly }) =>
+      runAuthorizedTool(authInfo, "draft:write", "delete_draft", audit, (userId) =>
+        draftService.archiveOrDeleteDraft({
+          userId,
+          draftId,
+          archiveOnly,
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "request_publication_approval",
+    {
+      title: "Request Human Publication Approval",
+      description:
+        "Prepares an exact publication preview and returns a human approval URL. Never grants approval itself; human confirmation in the web UI is mandatory (requires publish:request scope).",
+      inputSchema: z
+        .object({
+          draftId: z.string().uuid(),
+          versionId: z.string().uuid().optional(),
+        })
+        .strict(),
+      outputSchema: ApprovalRequestToolOutputSchema,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ draftId, versionId }) =>
+      runAuthorizedTool(
+        authInfo,
+        "publish:request",
+        "request_publication_approval",
+        audit,
+        async (userId) => {
+          const preview = await previewService.generatePreview({
+            userId,
+            draftId,
+            ...(versionId ? { versionId } : {}),
+          });
+          await audit.record({
+            userId,
+            eventType: "PUBLICATION_APPROVAL_REQUESTED",
+            actorType: "MCP_CLIENT",
+            targetResourceType: "post_draft",
+            targetResourceId: preview.draftId,
+            outcome: "SUCCESS",
+            metadata: {
+              draftVersionId: preview.draftVersionId,
+              contentHash: preview.contentHash,
+            },
+          });
+
+          const baseWeb = config.WEB_BASE_URL.replace(/\/$/, "");
+          return {
+            approvalRequired: true as const,
+            approvalGranted: false as const,
+            draftId: preview.draftId,
+            draftVersionId: preview.draftVersionId,
+            versionNumber: preview.versionNumber,
+            visibility: preview.visibility,
+            characterCount: preview.characterCount,
+            contentHash: preview.contentHash,
+            destinationAccount: preview.destinationAccount,
+            validation: preview.validation,
+            humanApprovalUrl: `${baseWeb}/?tab=publishing&draftId=${preview.draftId}&versionId=${preview.draftVersionId}`,
+            instructions:
+              "Ask the user to open humanApprovalUrl in their authenticated browser session, review the exact preview, and explicitly confirm publication before calling publish_post.",
+          };
+        },
+      ),
+  );
+
+  server.registerTool(
+    "get_approval_status",
+    {
+      title: "Get Human Approval Status",
+      description:
+        "Checks the status (PENDING, CONSUMED, REVOKED, EXPIRED) of an owned publication approval created by the user (requires publish:request scope).",
+      inputSchema: z.object({ approvalId: z.string().uuid() }).strict(),
+      outputSchema: z.object({ approval: ApprovalSummarySchema }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ approvalId }) =>
+      runAuthorizedTool(
+        authInfo,
+        "publish:request",
+        "get_approval_status",
+        audit,
+        async (userId) => ({
+          approval: await approvalService.getApproval(userId, approvalId),
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "get_publication_status",
+    {
+      title: "Get Publication Status",
+      description:
+        "Retrieves publication status, provider post identifier (if published), and execution attempts for an owned publication (requires publish:request scope).",
+      inputSchema: z.object({ publicationId: z.string().uuid() }).strict(),
+      outputSchema: z.object({ publication: PublicationSummarySchema }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ publicationId }) =>
+      runAuthorizedTool(
+        authInfo,
+        "publish:request",
+        "get_publication_status",
+        audit,
+        async (userId) => ({
+          publication: await publishingService.getPublication(userId, publicationId),
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "list_publications",
+    {
+      title: "List Publication History",
+      description:
+        "Lists historical LinkedIn publications for the authenticated user (requires publish:request scope).",
+      inputSchema: z
+        .object({
+          status: PublicationStatusSchema.optional(),
+          linkedAccountId: z.string().uuid().optional(),
+          limit: z.number().int().min(1).max(50).optional(),
+          offset: z.number().int().min(0).optional(),
+        })
+        .strict(),
+      outputSchema: z.object({ publications: z.array(PublicationSummarySchema) }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ status, linkedAccountId, limit, offset }) =>
+      runAuthorizedTool(
+        authInfo,
+        "publish:request",
+        "list_publications",
+        audit,
+        async (userId) => ({
+          publications: await publishingService.listPublications(userId, {
+            ...(status ? { status } : {}),
+            ...(linkedAccountId ? { linkedAccountId } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+            ...(offset !== undefined ? { offset } : {}),
+          }),
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "publish_post",
+    {
+      title: "Publish Human-Approved Post",
+      description:
+        "Executes an idempotent LinkedIn publication strictly using an existing server-issued, single-use human approval ID (requires publish:execute scope). AI clients cannot bypass human approval.",
+      inputSchema: z
+        .object({
+          approvalId: z.string().uuid(),
+          idempotencyKey: z.string().trim().min(8).max(128),
+        })
+        .strict(),
+      outputSchema: z.object({ publication: PublicationSummarySchema }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    async ({ approvalId, idempotencyKey }) =>
+      runAuthorizedTool(authInfo, "publish:execute", "publish_post", audit, async (userId) => ({
+        publication: await publishingService.publishApprovedDraft({
+          userId,
+          approvalId,
+          idempotencyKey,
+        }),
+      })),
   );
 
   return server;
 }
 
-export function createMcpRuntime(
-  config: AppConfig,
-  db: DatabaseClient,
-  linkedInService: LinkedInService,
-  logger: Logger,
-  startedAtMs: number,
-): McpRuntime {
-  const mcpHttpHandler = createMcpHandler(
-    (ctx) => createPhase2McpServer(config, db, linkedInService, startedAtMs, ctx.authInfo),
-    {
-      onerror: (error) => {
-        logger.error({ err: error.message }, "mcp_handler_error");
-      },
+export function createMcpRuntime(deps: McpServerDeps & { logger: Logger }): McpRuntime {
+  const mcpHttpHandler = createMcpHandler((ctx) => createUniversalMcpServer(deps, ctx.authInfo), {
+    onerror: (error) => {
+      deps.logger.error({ err: error.message }, "mcp_handler_error");
     },
-  );
+  });
 
   const nodeHandler = toNodeHandler(mcpHttpHandler, {
     onerror: (error) => {
-      logger.error({ err: error.message }, "mcp_node_adapter_error");
+      deps.logger.error({ err: error.message }, "mcp_node_adapter_error");
     },
   });
 

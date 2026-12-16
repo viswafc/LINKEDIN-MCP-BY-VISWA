@@ -11,7 +11,9 @@ import { fetchBackendStatus } from "./services/systemApi.js";
 export function App() {
   const [view, setView] = useState<"overview" | "account" | "publishing">(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get("linkedin") === "connected" ? "account" : "overview";
+    if (params.get("linkedin") === "connected") return "account";
+    if (params.get("tab") === "publishing") return "publishing";
+    return "overview";
   });
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [oauthConfigured, setOauthConfigured] = useState(false);
