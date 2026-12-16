@@ -13,7 +13,20 @@ const config = parseEnv(process.env);
 const logger = createLogger({ level: config.LOG_LEVEL, nodeEnv: config.NODE_ENV });
 const db = createDatabaseClient(config.effectiveDatabaseUrl);
 
-const { app, mcpRuntime } = createApp({ config, logger, db });
+const { app, mcpRuntime, publishingService } = createApp({ config, logger, db });
+
+if (db.prisma) {
+  void publishingService
+    .reconcileStalePublishing()
+    .then((count) => {
+      if (count > 0) {
+        logger.warn({ reconciledCount: count }, "stale_publishing_reconciled_on_startup");
+      }
+    })
+    .catch((err) => {
+      logger.error({ err: err instanceof Error ? err.message : String(err) }, "reconcile_error");
+    });
+}
 
 const server = app.listen(config.PORT, config.HOST, () => {
   logger.info(

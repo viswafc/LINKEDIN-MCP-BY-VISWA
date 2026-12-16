@@ -107,9 +107,8 @@ TypeScript, Node.js, Express, official MCP TypeScript SDK, Streamable HTTP, REST
 
 - [x] Phase 0: Verify official LinkedIn API permissions, real publishing feasibility, MCP client eligibility and costs.
 - [x] Phase 1: Establish repository, architecture, TypeScript foundation and database schema/migrations.
-- [x] Phase 2: Implement user authentication, LinkedIn OAuth and encrypted token storage (live LinkedIn consent pending Gate C credentials).
-- [ ] Phase 2: Implement user authentication, LinkedIn OAuth and token storage.
-- [ ] Phase 3: Implement drafts, previews, approvals and verified text publishing.
+- [x] Phase 2: Implement user authentication, LinkedIn OAuth, encrypted token storage and live Gate C verification.
+- [ ] Phase 3: Implement drafts, previews, approvals and verified text publishing (implementation complete; live single-post verification pending owner approval).
 - [ ] Phase 4: Implement authenticated remote MCP server and tool discovery.
 - [ ] Phase 5: Test cross-platform integrations and REST fallback.
 - [ ] Phase 6: Add media, persistent scheduling, calendar and permitted analytics.

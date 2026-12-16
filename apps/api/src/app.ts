@@ -17,6 +17,11 @@ import { createMcpRuntime, type McpRuntime } from "./mcp/mcpServer.js";
 import { correlationIdMiddleware } from "./middleware/correlationId.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import { requestLoggerMiddleware } from "./middleware/requestLogger.js";
+import { createApprovalRouter } from "./modules/approvals/approval.routes.js";
+import {
+  createApprovalService,
+  type ApprovalService,
+} from "./modules/approvals/approval.service.js";
 import { createAuditService } from "./modules/audit/audit.service.js";
 import { createAuthRouter } from "./modules/auth/auth.routes.js";
 import { createAuthService, type AuthService } from "./modules/auth/auth.service.js";
@@ -24,6 +29,8 @@ import {
   createEmailDeliveryAdapter,
   type EmailDeliveryAdapter,
 } from "./modules/auth/emailAdapter.js";
+import { createDraftRouter } from "./modules/drafts/draft.routes.js";
+import { createDraftService, type DraftService } from "./modules/drafts/draft.service.js";
 import { createHealthRouter } from "./modules/health/health.routes.js";
 import { createLinkedInRouter } from "./modules/linkedin/linkedin.routes.js";
 import {
@@ -34,8 +41,19 @@ import {
   createLinkedInProviderAdapter,
   type LinkedInProviderAdapter,
 } from "./modules/linkedin/linkedinProvider.js";
+import {
+  createLinkedInPublishingProvider,
+  type LinkedInPublishingProvider,
+} from "./modules/linkedin/linkedinPublishingProvider.js";
 import { createOAuth21Router } from "./modules/oauth21/oauth21.routes.js";
 import { createOAuth21Service, type OAuth21Service } from "./modules/oauth21/oauth21.service.js";
+import { createPreviewRouter } from "./modules/previews/preview.routes.js";
+import { createPreviewService, type PreviewService } from "./modules/previews/preview.service.js";
+import { createPublishingRouter } from "./modules/publishing/publishing.routes.js";
+import {
+  createPublishingService,
+  type PublishingService,
+} from "./modules/publishing/publishing.service.js";
 import { createSystemRouter } from "./modules/system/system.routes.js";
 import { createCredentialVault } from "./security/credentialVault.js";
 
@@ -45,6 +63,10 @@ export interface AppInstance {
   authService: AuthService;
   linkedInService: LinkedInService;
   oauth21Service: OAuth21Service;
+  draftService: DraftService;
+  previewService: PreviewService;
+  approvalService: ApprovalService;
+  publishingService: PublishingService;
   emailAdapter: EmailDeliveryAdapter;
 }
 
@@ -64,6 +86,7 @@ export function createApp(options: {
   db: DatabaseClient;
   startedAtMs?: number;
   linkedInProvider?: LinkedInProviderAdapter;
+  linkedInPublishingProvider?: LinkedInPublishingProvider;
   emailAdapter?: EmailDeliveryAdapter;
 }): AppInstance {
   const { config, logger, db, startedAtMs = Date.now() } = options;
@@ -146,6 +169,18 @@ export function createApp(options: {
     config,
     audit,
   });
+  const publishingProvider =
+    options.linkedInPublishingProvider ?? createLinkedInPublishingProvider();
+  const draftService = createDraftService({ prisma: db.prisma, audit });
+  const previewService = createPreviewService({ prisma: db.prisma, audit });
+  const approvalService = createApprovalService({ prisma: db.prisma, config, audit });
+  const publishingService = createPublishingService({
+    prisma: db.prisma,
+    config,
+    vault,
+    publishingProvider,
+    audit,
+  });
 
   // Infrastructure, Auth, LinkedIn OAuth & OAuth 2.1 Discovery/Endpoints
   app.use("/health", createHealthRouter(db));
@@ -155,6 +190,10 @@ export function createApp(options: {
     "/api/v1/linkedin",
     createLinkedInRouter(linkedInService, authService, config.WEB_BASE_URL),
   );
+  app.use("/api/v1/drafts", createDraftRouter(draftService, authService));
+  app.use("/api/v1/drafts", createPreviewRouter(previewService, authService));
+  app.use("/api/v1", createApprovalRouter(approvalService, authService));
+  app.use("/api/v1/publications", createPublishingRouter(publishingService, authService, config));
   app.use(createOAuth21Router(oauth21Service, authService, config));
 
   // MCP Streamable HTTP endpoint
@@ -186,5 +225,16 @@ export function createApp(options: {
   app.use(notFoundHandler);
   app.use(errorHandler(logger));
 
-  return { app, mcpRuntime, authService, linkedInService, oauth21Service, emailAdapter };
+  return {
+    app,
+    mcpRuntime,
+    authService,
+    linkedInService,
+    oauth21Service,
+    draftService,
+    previewService,
+    approvalService,
+    publishingService,
+    emailAdapter,
+  };
 }

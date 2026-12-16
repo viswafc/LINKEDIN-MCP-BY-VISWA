@@ -1,8 +1,9 @@
 export const APP_NAME = "LINKEDIN MCP BY VISWA";
 export const APP_TAGLINE = "Connect once. Manage through any compatible AI.";
-export const APP_VERSION = "0.2.0";
-export const CURRENT_PHASE = "Phase 2 — Authentication, LinkedIn OAuth & Credential Management";
+export const APP_VERSION = "0.3.0";
+export const CURRENT_PHASE = "Phase 3 — Real LinkedIn Publishing Engine";
 export const REPOSITORY_URL = "https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA";
+export const LINKEDIN_POST_MAX_LENGTH = 3000;
 
 export const INFRASTRUCTURE_CAPABILITIES = [
   "rest-health-liveness",
@@ -13,6 +14,9 @@ export const INFRASTRUCTURE_CAPABILITIES = [
   "linkedin-oauth-oidc",
   "oauth21-ai-client-foundation",
   "mcp-streamable-http",
+  "draft-versioning",
+  "human-approval-gateway",
+  "idempotent-publishing-engine",
 ] as const;
 
 export const AI_CLIENT_SCOPES = [

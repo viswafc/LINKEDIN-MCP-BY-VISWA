@@ -537,4 +537,104 @@ describe("Authentication & Account Management UI", () => {
 
     vi.unstubAllGlobals();
   });
+
+  it("navigates across System Overview, Account & Connections, Drafts & Publishing, and Sign Out in App", async () => {
+    window.history.pushState({}, "", "?linkedin=connected");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/api/v1/auth/me")) {
+          return new Response(
+            JSON.stringify({
+              user: {
+                id: "22222222-2222-4222-8222-222222222222",
+                email: "nav@example.com",
+                displayName: "Viswa Nav",
+                emailVerified: true,
+                status: "ACTIVE",
+                createdAt: new Date().toISOString(),
+              },
+              csrfToken: "csrf-nav",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/api/v1/auth/logout") && init?.method === "POST") {
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        if (url.includes("/health/ready")) {
+          return new Response(
+            JSON.stringify({
+              status: "ready",
+              checks: { database: "up" },
+              timestamp: new Date().toISOString(),
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/api/v1/system/info")) {
+          return new Response(
+            JSON.stringify({
+              name: "LINKEDIN MCP BY VISWA",
+              tagline: "Connect once.",
+              version: "0.3.0",
+              phase: "Phase 3",
+              environment: "test",
+              capabilities: {
+                implemented: [],
+                linkedinIntegration: {
+                  available: false,
+                  oauthConfigured: true,
+                  message: "Configured",
+                },
+              },
+              mcp: { enabled: true, transport: "streamable-http", mode: "local-development-only" },
+              timestamp: new Date().toISOString(),
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/api/v1/oauth/grants")) {
+          return new Response(JSON.stringify({ grants: [] }), { status: 200 });
+        }
+        if (url.includes("/api/v1/linkedin/accounts")) {
+          return new Response(JSON.stringify({ accounts: [] }), { status: 200 });
+        }
+        if (url.includes("/api/v1/drafts")) {
+          return new Response(JSON.stringify({ drafts: [] }), { status: 200 });
+        }
+        if (url.includes("/api/v1/publications")) {
+          return new Response(JSON.stringify({ publications: [] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
+      }),
+    );
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText(/Signed in as nav@example.com/)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Drafts & Publishing" }));
+    await waitFor(() => {
+      expect(screen.getByText("Create LinkedIn Draft")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "System Overview" }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "LINKEDIN MCP BY VISWA" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Account & Connections" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Sign Out" })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Sign In / Register" })).toBeInTheDocument();
+    });
+
+    vi.unstubAllGlobals();
+  });
 });
