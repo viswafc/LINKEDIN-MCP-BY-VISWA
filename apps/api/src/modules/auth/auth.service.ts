@@ -139,8 +139,14 @@ export function createAuthService(deps: {
         return created;
       });
 
+      let emailDeliveryFailed = false;
       if (emailAdapter.enabled) {
-        await emailAdapter.sendVerification(user.email, rawVerifyToken);
+        try {
+          await emailAdapter.sendVerification(user.email, rawVerifyToken);
+        } catch {
+          // Account creation already succeeded; keep user unverified instead of failing registration with HTTP 500.
+          emailDeliveryFailed = true;
+        }
       }
 
       await audit.record({
@@ -151,7 +157,10 @@ export function createAuthService(deps: {
         targetResourceId: user.id,
         ...(input.correlationId ? { correlationId: input.correlationId } : {}),
         outcome: "SUCCESS",
-        metadata: { emailDeliveryEnabled: emailAdapter.enabled },
+        metadata: {
+          emailDeliveryEnabled: emailAdapter.enabled,
+          emailDeliveryFailed,
+        },
       });
 
       return issueSession({

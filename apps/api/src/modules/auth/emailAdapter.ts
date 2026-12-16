@@ -81,8 +81,14 @@ export function createEmailDeliveryAdapter(
   const maxRetries = options.maxRetries ?? 2;
   const retryDelayMs = options.retryDelayMs ?? 250;
 
+  const isResendSmtp =
+    mode === "smtp" &&
+    !options.smtpTransport &&
+    options.smtpHost?.toLowerCase() === "smtp.resend.com" &&
+    Boolean(options.smtpPass);
+
   let transport: SmtpTransportLike | null = options.smtpTransport ?? null;
-  if (mode === "smtp" && !transport && options.smtpHost) {
+  if (mode === "smtp" && !transport && !isResendSmtp && options.smtpHost) {
     transport = nodemailer.createTransport({
       host: options.smtpHost,
       port: options.smtpPort ?? 587,
@@ -123,6 +129,36 @@ export function createEmailDeliveryAdapter(
     }
 
     if (mode === "smtp") {
+      if (isResendSmtp) {
+        if (!options.fromAddress || !options.smtpPass) {
+          throw new NonRetryableDeliveryError(
+            "EMAIL_FROM and SMTP_PASS (Resend API key) are required for Resend email delivery",
+          );
+        }
+        // Render Free blocks outbound SMTP ports; use Resend's HTTPS API with the same API key.
+        const response = await fetchFn("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${options.smtpPass}`,
+          },
+          body: JSON.stringify({
+            from: options.fromAddress,
+            to: [payload.to],
+            subject: payload.subject,
+            text: formatEmailBody(payload),
+          }),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!response.ok) {
+          const err = new Error(`Resend API returned HTTP ${response.status}`);
+          if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+            throw new NonRetryableDeliveryError(err.message);
+          }
+          throw err;
+        }
+        return;
+      }
       if (!transport || !options.fromAddress) {
         throw new NonRetryableDeliveryError(
           "SMTP_HOST and EMAIL_FROM are required for SMTP email delivery",
