@@ -276,6 +276,11 @@ export function createDraftService(deps: { prisma: PrismaClient | null; audit: A
           data: { status: "REVOKED", revokedAt: now },
         });
 
+        await tx.scheduledPublication.updateMany({
+          where: { draftId: existing.id, status: "SCHEDULED" },
+          data: { status: "CANCELLED", cancelledAt: now },
+        });
+
         return { draft: updatedDraft, version: createdVersion, revokedCount: revoked.count };
       });
 
@@ -356,6 +361,10 @@ export function createDraftService(deps: { prisma: PrismaClient | null; audit: A
           db.publicationApproval.updateMany({
             where: { draftId: draft.id, status: "PENDING" },
             data: { status: "REVOKED", revokedAt: new Date() },
+          }),
+          db.scheduledPublication.updateMany({
+            where: { draftId: draft.id, status: "SCHEDULED" },
+            data: { status: "CANCELLED", cancelledAt: new Date() },
           }),
         ]);
         await audit.record({

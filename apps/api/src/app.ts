@@ -54,6 +54,18 @@ import {
   createPublishingService,
   type PublishingService,
 } from "./modules/publishing/publishing.service.js";
+import {
+  createLiveMediaProvider,
+  createMediaService,
+  type LinkedInMediaProvider,
+  type MediaService,
+} from "./modules/media/media.service.js";
+import { createMediaRouter } from "./modules/media/media.routes.js";
+import { createSchedulingRouter } from "./modules/scheduling/scheduling.routes.js";
+import {
+  createSchedulingService,
+  type SchedulingService,
+} from "./modules/scheduling/scheduling.service.js";
 import { buildOpenApiDocument } from "./modules/system/interoperability.js";
 import { createSystemRouter } from "./modules/system/system.routes.js";
 import { createCredentialVault } from "./security/credentialVault.js";
@@ -68,6 +80,8 @@ export interface AppInstance {
   previewService: PreviewService;
   approvalService: ApprovalService;
   publishingService: PublishingService;
+  schedulingService: SchedulingService;
+  mediaService: MediaService;
   emailAdapter: EmailDeliveryAdapter;
 }
 
@@ -88,6 +102,7 @@ export function createApp(options: {
   startedAtMs?: number;
   linkedInProvider?: LinkedInProviderAdapter;
   linkedInPublishingProvider?: LinkedInPublishingProvider;
+  linkedInMediaProvider?: LinkedInMediaProvider;
   emailAdapter?: EmailDeliveryAdapter;
 }): AppInstance {
   const { config, logger, db, startedAtMs = Date.now() } = options;
@@ -182,6 +197,17 @@ export function createApp(options: {
     publishingProvider,
     audit,
   });
+  const schedulingService = createSchedulingService({
+    prisma: db.prisma,
+    publishingService,
+    audit,
+  });
+  const mediaService = createMediaService({
+    prisma: db.prisma,
+    config,
+    mediaProvider: options.linkedInMediaProvider ?? createLiveMediaProvider(),
+    audit,
+  });
 
   // Infrastructure, Auth, LinkedIn OAuth & OAuth 2.1 Discovery/Endpoints
   app.use("/health", createHealthRouter(db));
@@ -198,6 +224,8 @@ export function createApp(options: {
   app.use("/api/v1/drafts", createPreviewRouter(previewService, authService));
   app.use("/api/v1", createApprovalRouter(approvalService, authService));
   app.use("/api/v1/publications", createPublishingRouter(publishingService, authService, config));
+  app.use("/api/v1/schedules", createSchedulingRouter(schedulingService, authService));
+  app.use("/api/v1/media", createMediaRouter(mediaService, authService));
   app.use(createOAuth21Router(oauth21Service, authService, config));
 
   // MCP Streamable HTTP endpoint
@@ -209,6 +237,8 @@ export function createApp(options: {
     previewService,
     approvalService,
     publishingService,
+    schedulingService,
+    mediaService,
     audit,
     logger,
     startedAtMs,
@@ -250,6 +280,8 @@ export function createApp(options: {
     previewService,
     approvalService,
     publishingService,
+    schedulingService,
+    mediaService,
     emailAdapter,
   };
 }

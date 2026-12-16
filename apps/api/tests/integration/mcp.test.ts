@@ -77,6 +77,11 @@ describe("MCP Streamable HTTP Foundation", () => {
       "get_publication_status",
       "list_publications",
       "publish_post",
+      "schedule_post",
+      "reschedule_post",
+      "cancel_scheduled_post",
+      "get_content_calendar",
+      "list_media_assets",
     ]);
 
     const resources = await client.listResources();
