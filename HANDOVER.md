@@ -1,11 +1,11 @@
 # HANDOVER — LINKEDIN MCP BY VISWA
 
-**Last Updated:** 2026-12-16T21:55:00+05:30  
-**Current Milestone:** Final Cloud Product Delivery (`v1.0.0-rc.1` on `feat/cloud-product-delivery`)  
-**Current Objective:** Cloud product delivery complete locally & in CI; awaiting owner cloud provisioning & live release approval  
-**Current Branch / Base Branch:** `feat/cloud-product-delivery` (branched from `main` @ `cf40e5f`, PRs `#3`–`#12` merged)  
-**Latest Local / Remote Commit:** Pending push of `feat/cloud-product-delivery` (PR #13)  
-**Working Tree Status:** Clean after commit/push of PR #13
+**Last Updated:** 2026-12-16T22:15:00+05:30  
+**Current Milestone:** Direct Cloud Deployment & Live Product Acceptance  
+**Current Objective:** Configure Neon production DB (`morning-dust-76631887`), deploy free cloud compute (Oracle Cloud / Render), R2, and Resend, and run live acceptance  
+**Current Branch / Base Branch:** `main` (PR #13 merged)  
+**Latest Local / Remote Commit:** Syncing `main` after PR #13 merge  
+**Working Tree Status:** Clean on `main` (updating `HANDOVER.md`)
 
 ---
 
@@ -30,7 +30,9 @@
 - **Active Application Ports:** None currently listening.
 - **Database Migration Status:** `6` migrations applied cleanly to both `linkedin_mcp_dev` and `linkedin_mcp_test` (`20261216140000_production_oauth_signing_keys` latest).
 - **Pending GitHub CI Runs:** None on PR #9 or PR #10 (both green).
-- **Open Pull Requests & Dependencies:** None currently open (PRs `#3`–`#12` merged into `main` @ `cf40e5f`); upcoming cloud delivery PR on `feat/cloud-product-delivery`.
+- **Open Pull Requests & Dependencies:** None currently open (PRs `#3`–`#13` merged into `main`).
+- **Provisioned Cloud Resources:**
+  - **Neon PostgreSQL (Free):** Project `morning-dust-76631887`, branch `production` (`br-little-frost-biwiho1b`), DB `linkedin_mcp`, region `aws-ap-southeast-1`, PostgreSQL `18.7`, migration role `linkedin_mcp_migrator`.
 
 ---
 
