@@ -64,8 +64,8 @@ jobs:
       - name: Validate PostgreSQL migrations
         run: npx prisma migrate deploy
 
-      - name: Run automated tests
-        run: npm run test
+      - name: Run automated tests and enforce coverage thresholds
+        run: npm run test:coverage
 
       - name: Build production bundles
         run: npm run build

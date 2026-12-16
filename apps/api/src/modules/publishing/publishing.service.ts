@@ -87,7 +87,10 @@ export function createPublishingService(deps: {
     }): Promise<PublicationSummaryDto> {
       const db = requireDb();
 
-      if (publishingProvider.isLiveHttpProvider && !config.LINKEDIN_LIVE_PUBLISH_ENABLED) {
+      if (
+        publishingProvider.isLiveHttpProvider &&
+        (!config.LINKEDIN_LIVE_PUBLISH_ENABLED || config.NODE_ENV === "test")
+      ) {
         throw new AppError({
           statusCode: 403,
           code: "CAPABILITY_UNAVAILABLE",
@@ -95,6 +98,8 @@ export function createPublishingService(deps: {
             "Live LinkedIn publishing is disabled by configuration (LINKEDIN_LIVE_PUBLISH_ENABLED=false)",
         });
       }
+
+      const staleCutoff = new Date(Date.now() - config.LINKEDIN_PUBLISH_TIMEOUT_MS - 5_000);
 
       const requestFingerprint = createHash("sha256")
         .update(deterministicStringify({ approvalId: input.approvalId }))
@@ -131,6 +136,16 @@ export function createPublishingService(deps: {
             include: { attempts: { orderBy: { attemptNumber: "asc" } } },
           });
           if (existingPub) {
+            if (existingPub.status === "PUBLISHING" && existingPub.createdAt <= staleCutoff) {
+              await this.reconcileStalePublishing(staleCutoff, existingPub.id);
+              const refreshed = await db.publication.findFirst({
+                where: { id: existingPub.id, ownerUserId: input.userId },
+                include: { attempts: { orderBy: { attemptNumber: "asc" } } },
+              });
+              if (refreshed) {
+                return toPublicationDto(refreshed);
+              }
+            }
             await audit.record({
               userId: input.userId,
               eventType: "DUPLICATE_PUBLICATION_PREVENTED",
@@ -151,183 +166,192 @@ export function createPublishingService(deps: {
         });
       }
 
+      let expiredAccountId: string | null = null;
       // Atomic reservation + approval consumption inside a short DB transaction.
-      const reservation = await db.$transaction(async (tx) => {
-        try {
-          await tx.idempotencyRecord.create({
-            data: {
-              ownerUserId: input.userId,
-              idempotencyKey: input.idempotencyKey,
-              requestFingerprint,
-              status: "RESERVED",
+      const reservation = await db
+        .$transaction(async (tx) => {
+          try {
+            await tx.idempotencyRecord.create({
+              data: {
+                ownerUserId: input.userId,
+                idempotencyKey: input.idempotencyKey,
+                requestFingerprint,
+                status: "RESERVED",
+              },
+            });
+          } catch (err) {
+            if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+              throw new AppError({
+                statusCode: 409,
+                code: "CONFLICT",
+                message: "Concurrent duplicate publication request rejected",
+              });
+            }
+            throw err;
+          }
+
+          const approval = await tx.publicationApproval.findFirst({
+            where: { id: input.approvalId, ownerUserId: input.userId },
+            include: {
+              draft: true,
+              draftVersion: true,
+              linkedAccount: { include: { credential: true } },
             },
           });
-        } catch (err) {
-          if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+
+          if (!approval) {
+            throw new AppError({
+              statusCode: 404,
+              code: "NOT_FOUND",
+              message: "Publication approval not found",
+            });
+          }
+
+          const now = new Date();
+          if (approval.status === "REVOKED") {
             throw new AppError({
               statusCode: 409,
-              code: "CONFLICT",
-              message: "Concurrent duplicate publication request rejected",
+              code: "INVALID_STATE",
+              message: "Publication approval was revoked",
+            });
+          }
+          if (approval.status === "CONSUMED") {
+            throw new AppError({
+              statusCode: 409,
+              code: "INVALID_STATE",
+              message: "Publication approval was already used",
+            });
+          }
+          if (approval.status === "EXPIRED" || approval.expiresAt <= now) {
+            await tx.publicationApproval.updateMany({
+              where: { id: approval.id, status: "PENDING" },
+              data: { status: "EXPIRED" },
+            });
+            throw new AppError({
+              statusCode: 409,
+              code: "INVALID_STATE",
+              message: "Publication approval has expired; create a fresh preview and approval",
+            });
+          }
+
+          if (approval.draft.currentVersionId !== approval.draftVersionId) {
+            throw new AppError({
+              statusCode: 409,
+              code: "INVALID_STATE",
+              message: "Draft was modified after approval; a new approval is required",
+            });
+          }
+
+          const intent = buildCanonicalIntent({
+            ownerUserId: input.userId,
+            linkedAccountId: approval.linkedAccountId,
+            providerSubject: approval.linkedAccount.providerSubject,
+            draftId: approval.draftId,
+            draftVersionId: approval.draftVersionId,
+            text: approval.draftVersion.text,
+            visibility: approval.draftVersion.visibility,
+          });
+          const intentHash = computeIntentHash(intent);
+          if (intentHash !== approval.approvedContentHash) {
+            throw new AppError({
+              statusCode: 409,
+              code: "INVALID_STATE",
+              message: "Publication content hash mismatch",
+            });
+          }
+
+          const account = approval.linkedAccount;
+          if (account.status !== "CONNECTED" || !account.credential) {
+            throw new AppError({
+              statusCode: 409,
+              code: "INVALID_STATE",
+              message: "LinkedIn account is not connected",
+            });
+          }
+          if (!account.grantedScopes.includes("w_member_social")) {
+            throw new AppError({
+              statusCode: 403,
+              code: "INSUFFICIENT_SCOPE",
+              message: "Missing required LinkedIn w_member_social permission",
+            });
+          }
+          if (
+            account.credential.status !== "ACTIVE" ||
+            (account.tokenExpiresAt !== null && account.tokenExpiresAt <= now)
+          ) {
+            expiredAccountId = account.id;
+            throw new AppError({
+              statusCode: 401,
+              code: "TOKEN_EXPIRED",
+              message: "LinkedIn access token expired; reauthorization is required",
+            });
+          }
+
+          const consumed = await tx.publicationApproval.updateMany({
+            where: { id: approval.id, ownerUserId: input.userId, status: "PENDING" },
+            data: { status: "CONSUMED", consumedAt: now },
+          });
+          if (consumed.count !== 1) {
+            throw new AppError({
+              statusCode: 409,
+              code: "INVALID_STATE",
+              message: "Publication approval could not be consumed",
+            });
+          }
+
+          const publication = await tx.publication.create({
+            data: {
+              ownerUserId: input.userId,
+              linkedAccountId: account.id,
+              draftId: approval.draftId,
+              draftVersionId: approval.draftVersionId,
+              approvalId: approval.id,
+              status: "PUBLISHING",
+              provider: "linkedin",
+              approvedText: approval.draftVersion.text,
+              visibility: approval.draftVersion.visibility,
+              contentHash: approval.approvedContentHash,
+              idempotencyKey: input.idempotencyKey,
+            },
+          });
+
+          const attempt = await tx.publicationAttempt.create({
+            data: {
+              publicationId: publication.id,
+              attemptNumber: 1,
+              status: "STARTED",
+              startedAt: now,
+            },
+          });
+
+          await tx.idempotencyRecord.update({
+            where: {
+              ownerUserId_idempotencyKey: {
+                ownerUserId: input.userId,
+                idempotencyKey: input.idempotencyKey,
+              },
+            },
+            data: { publicationId: publication.id, status: "PUBLISHING" },
+          });
+
+          return {
+            publication,
+            attempt,
+            intent,
+            credential: account.credential,
+            accountId: account.id,
+          };
+        })
+        .catch(async (err) => {
+          if (expiredAccountId) {
+            // Persist status change outside the rolled-back reservation transaction.
+            await db.linkedAccount.updateMany({
+              where: { id: expiredAccountId, userId: input.userId },
+              data: { status: "REAUTHORIZATION_REQUIRED" },
             });
           }
           throw err;
-        }
-
-        const approval = await tx.publicationApproval.findFirst({
-          where: { id: input.approvalId, ownerUserId: input.userId },
-          include: {
-            draft: true,
-            draftVersion: true,
-            linkedAccount: { include: { credential: true } },
-          },
         });
-
-        if (!approval) {
-          throw new AppError({
-            statusCode: 404,
-            code: "NOT_FOUND",
-            message: "Publication approval not found",
-          });
-        }
-
-        const now = new Date();
-        if (approval.status === "REVOKED") {
-          throw new AppError({
-            statusCode: 409,
-            code: "INVALID_STATE",
-            message: "Publication approval was revoked",
-          });
-        }
-        if (approval.status === "CONSUMED") {
-          throw new AppError({
-            statusCode: 409,
-            code: "INVALID_STATE",
-            message: "Publication approval was already used",
-          });
-        }
-        if (approval.status === "EXPIRED" || approval.expiresAt <= now) {
-          await tx.publicationApproval.updateMany({
-            where: { id: approval.id, status: "PENDING" },
-            data: { status: "EXPIRED" },
-          });
-          throw new AppError({
-            statusCode: 409,
-            code: "INVALID_STATE",
-            message: "Publication approval has expired; create a fresh preview and approval",
-          });
-        }
-
-        if (approval.draft.currentVersionId !== approval.draftVersionId) {
-          throw new AppError({
-            statusCode: 409,
-            code: "INVALID_STATE",
-            message: "Draft was modified after approval; a new approval is required",
-          });
-        }
-
-        const intent = buildCanonicalIntent({
-          ownerUserId: input.userId,
-          linkedAccountId: approval.linkedAccountId,
-          providerSubject: approval.linkedAccount.providerSubject,
-          draftId: approval.draftId,
-          draftVersionId: approval.draftVersionId,
-          text: approval.draftVersion.text,
-          visibility: approval.draftVersion.visibility,
-        });
-        const intentHash = computeIntentHash(intent);
-        if (intentHash !== approval.approvedContentHash) {
-          throw new AppError({
-            statusCode: 409,
-            code: "INVALID_STATE",
-            message: "Publication content hash mismatch",
-          });
-        }
-
-        const account = approval.linkedAccount;
-        if (account.status !== "CONNECTED" || !account.credential) {
-          throw new AppError({
-            statusCode: 409,
-            code: "INVALID_STATE",
-            message: "LinkedIn account is not connected",
-          });
-        }
-        if (!account.grantedScopes.includes("w_member_social")) {
-          throw new AppError({
-            statusCode: 403,
-            code: "INSUFFICIENT_SCOPE",
-            message: "Missing required LinkedIn w_member_social permission",
-          });
-        }
-        if (
-          account.credential.status !== "ACTIVE" ||
-          (account.tokenExpiresAt !== null && account.tokenExpiresAt <= now)
-        ) {
-          await tx.linkedAccount.update({
-            where: { id: account.id },
-            data: { status: "REAUTHORIZATION_REQUIRED" },
-          });
-          throw new AppError({
-            statusCode: 401,
-            code: "TOKEN_EXPIRED",
-            message: "LinkedIn access token expired; reauthorization is required",
-          });
-        }
-
-        const consumed = await tx.publicationApproval.updateMany({
-          where: { id: approval.id, ownerUserId: input.userId, status: "PENDING" },
-          data: { status: "CONSUMED", consumedAt: now },
-        });
-        if (consumed.count !== 1) {
-          throw new AppError({
-            statusCode: 409,
-            code: "INVALID_STATE",
-            message: "Publication approval could not be consumed",
-          });
-        }
-
-        const publication = await tx.publication.create({
-          data: {
-            ownerUserId: input.userId,
-            linkedAccountId: account.id,
-            draftId: approval.draftId,
-            draftVersionId: approval.draftVersionId,
-            approvalId: approval.id,
-            status: "PUBLISHING",
-            provider: "linkedin",
-            approvedText: approval.draftVersion.text,
-            visibility: approval.draftVersion.visibility,
-            contentHash: approval.approvedContentHash,
-            idempotencyKey: input.idempotencyKey,
-          },
-        });
-
-        const attempt = await tx.publicationAttempt.create({
-          data: {
-            publicationId: publication.id,
-            attemptNumber: 1,
-            status: "STARTED",
-            startedAt: now,
-          },
-        });
-
-        await tx.idempotencyRecord.update({
-          where: {
-            ownerUserId_idempotencyKey: {
-              ownerUserId: input.userId,
-              idempotencyKey: input.idempotencyKey,
-            },
-          },
-          data: { publicationId: publication.id, status: "PUBLISHING" },
-        });
-
-        return {
-          publication,
-          attempt,
-          intent,
-          credential: account.credential,
-          accountId: account.id,
-        };
-      });
 
       await audit.record({
         userId: input.userId,
@@ -341,25 +365,85 @@ export function createPublishingService(deps: {
       });
 
       // Decrypt token only inside the trusted provider execution boundary.
-      const aad = `${input.userId}:${reservation.accountId}:${reservation.credential.keyVersion}`;
-      const accessToken = vault.decrypt(
-        {
-          ciphertext: Buffer.from(reservation.credential.accessTokenCiphertext),
-          iv: Buffer.from(reservation.credential.accessTokenIv),
-          tag: Buffer.from(reservation.credential.accessTokenTag),
-          keyVersion: reservation.credential.keyVersion,
-        },
-        aad,
-      );
+      let accessToken: string;
+      try {
+        const aad = `${input.userId}:${reservation.accountId}:${reservation.credential.keyVersion}`;
+        accessToken = vault.decrypt(
+          {
+            ciphertext: Buffer.from(reservation.credential.accessTokenCiphertext),
+            iv: Buffer.from(reservation.credential.accessTokenIv),
+            tag: Buffer.from(reservation.credential.accessTokenTag),
+            keyVersion: reservation.credential.keyVersion,
+          },
+          aad,
+        );
+      } catch {
+        const failedAt = new Date();
+        await db.$transaction([
+          db.publication.update({
+            where: { id: reservation.publication.id },
+            data: {
+              status: "FAILED",
+              lastErrorCategory: "INTERNAL_ERROR",
+              safeErrorMessage: "Unable to decrypt LinkedIn credential",
+            },
+          }),
+          db.publicationAttempt.update({
+            where: { id: reservation.attempt.id },
+            data: {
+              status: "FAILED",
+              completedAt: failedAt,
+              errorCategory: "INTERNAL_ERROR",
+              safeErrorMessage: "Unable to decrypt LinkedIn credential",
+            },
+          }),
+          db.idempotencyRecord.update({
+            where: {
+              ownerUserId_idempotencyKey: {
+                ownerUserId: input.userId,
+                idempotencyKey: input.idempotencyKey,
+              },
+            },
+            data: { status: "FAILED" },
+          }),
+        ]);
+        await audit.record({
+          userId: input.userId,
+          eventType: "PUBLICATION_FAILED",
+          actorType: "USER",
+          targetResourceType: "publication",
+          targetResourceId: reservation.publication.id,
+          ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+          outcome: "FAILURE",
+          metadata: { errorCategory: "INTERNAL_ERROR" },
+        });
+        throw new AppError({
+          statusCode: 500,
+          code: "INTERNAL_ERROR",
+          message: "Unable to decrypt LinkedIn credential",
+        });
+      }
 
-      const outcome = await publishingProvider.publishTextPost(
-        {
-          accessToken,
-          apiVersion: config.LINKEDIN_API_VERSION,
-          timeoutMs: config.LINKEDIN_PUBLISH_TIMEOUT_MS,
-        },
-        reservation.intent,
-      );
+      let outcome;
+      try {
+        outcome = await publishingProvider.publishTextPost(
+          {
+            accessToken,
+            apiVersion: config.LINKEDIN_API_VERSION,
+            timeoutMs: config.LINKEDIN_PUBLISH_TIMEOUT_MS,
+          },
+          reservation.intent,
+        );
+      } catch {
+        outcome = {
+          kind: "OUTCOME_UNKNOWN" as const,
+          errorCategory: "OUTCOME_UNKNOWN" as const,
+          statusCode: null,
+          requestId: null,
+          safeMessage:
+            "Unexpected error during provider transmission; verify on LinkedIn before retrying.",
+        };
+      }
 
       const nextStatus: PublicationStatus =
         outcome.kind === "PUBLISHED"
@@ -478,6 +562,77 @@ export function createPublishingService(deps: {
         });
       }
       return toPublicationDto(pub);
+    },
+
+    /** Transitions crashed/stale PUBLISHING records to OUTCOME_UNKNOWN without auto-retrying. */
+    async reconcileStalePublishing(
+      staleBefore?: Date,
+      onlyPublicationId?: string,
+    ): Promise<number> {
+      if (!prisma) return 0;
+      const cutoff =
+        staleBefore ?? new Date(Date.now() - config.LINKEDIN_PUBLISH_TIMEOUT_MS - 5_000);
+      const stalePubs = await prisma.publication.findMany({
+        where: {
+          status: "PUBLISHING",
+          createdAt: { lte: cutoff },
+          ...(onlyPublicationId ? { id: onlyPublicationId } : {}),
+        },
+        select: { id: true, ownerUserId: true, idempotencyKey: true },
+      });
+
+      let count = 0;
+      const now = new Date();
+      const safeMsg =
+        "Publication interrupted before confirmation (crash recovery); verify on LinkedIn before retrying.";
+
+      for (const pub of stalePubs) {
+        assertValidPublicationTransition("PUBLISHING", "OUTCOME_UNKNOWN");
+        const updatedCount = await prisma.$transaction(async (tx) => {
+          const res = await tx.publication.updateMany({
+            where: { id: pub.id, status: "PUBLISHING" },
+            data: {
+              status: "OUTCOME_UNKNOWN",
+              lastErrorCategory: "OUTCOME_UNKNOWN",
+              safeErrorMessage: safeMsg,
+            },
+          });
+          if (res.count !== 1) return 0;
+
+          await tx.publicationAttempt.updateMany({
+            where: { publicationId: pub.id, status: "STARTED" },
+            data: {
+              status: "OUTCOME_UNKNOWN",
+              completedAt: now,
+              errorCategory: "OUTCOME_UNKNOWN",
+              safeErrorMessage: safeMsg,
+            },
+          });
+          await tx.idempotencyRecord.updateMany({
+            where: {
+              ownerUserId: pub.ownerUserId,
+              idempotencyKey: pub.idempotencyKey,
+              status: "PUBLISHING",
+            },
+            data: { status: "OUTCOME_UNKNOWN" },
+          });
+          return 1;
+        });
+
+        if (updatedCount === 1) {
+          count += 1;
+          await audit.record({
+            userId: pub.ownerUserId,
+            eventType: "PUBLICATION_OUTCOME_UNKNOWN",
+            actorType: "SYSTEM",
+            targetResourceType: "publication",
+            targetResourceId: pub.id,
+            outcome: "FAILURE",
+            metadata: { reason: "crash_recovery_reconciled" },
+          });
+        }
+      }
+      return count;
     },
   };
 }

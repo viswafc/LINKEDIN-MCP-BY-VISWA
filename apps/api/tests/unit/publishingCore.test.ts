@@ -4,6 +4,7 @@ import {
   buildCanonicalIntent,
   computeContentHash,
   computeIntentHash,
+  deterministicStringify,
   toPersonAuthorUrn,
 } from "../../src/modules/publishing/canonicalIntent.js";
 import { validatePostContent } from "../../src/modules/publishing/contentValidator.js";
@@ -35,6 +36,9 @@ describe("Phase 3 Core: Canonical Intent, Validation, State Machine & Provider A
     expect(computeIntentHash({ ...base, draftVersionId: "v2" })).not.toBe(h1);
     expect(computeContentHash("Hello", "PUBLIC")).not.toBe(
       computeContentHash("Hello", "CONNECTIONS"),
+    );
+    expect(deterministicStringify({ b: [2, 1], a: null, c: { y: 1, z: 2 } })).toBe(
+      '{"a":null,"b":[2,1],"c":{"y":1,"z":2}}',
     );
   });
 
@@ -81,6 +85,14 @@ describe("Phase 3 Core: Canonical Intent, Validation, State Machine & Provider A
       account: { ...readyAccount, tokenExpiresAt: new Date(Date.now() - 1000) },
     });
     expect(expired.accountReady).toBe(false);
+
+    const invalidVis = validatePostContent({
+      text: "Valid text",
+      visibility: "INVALID" as unknown as "PUBLIC",
+      account: { ...readyAccount, status: "REVOKED", credentialStatus: null },
+    });
+    expect(invalidVis.valid).toBe(false);
+    expect(invalidVis.accountReady).toBe(false);
   });
 
   it("enforces legal publication state machine transitions", () => {
@@ -188,5 +200,28 @@ describe("Phase 3 Core: Canonical Intent, Validation, State Machine & Provider A
         )
       ).kind,
     ).toBe("OUTCOME_UNKNOWN");
+
+    // 3xx redirect -> OUTCOME_UNKNOWN with x-request-id; 418 -> INTERNAL_ERROR
+    const p302 = createLinkedInPublishingProvider(
+      vi.fn(
+        async () => new Response(null, { status: 302, headers: { "x-request-id": "req-302" } }),
+      ) as unknown as typeof fetch,
+    );
+    expect(
+      await p302.publishTextPost(
+        { accessToken: "t", apiVersion: "202611", timeoutMs: 5000 },
+        intent,
+      ),
+    ).toMatchObject({ kind: "OUTCOME_UNKNOWN", statusCode: 302, requestId: "req-302" });
+
+    const p418 = createLinkedInPublishingProvider(
+      vi.fn(async () => new Response("teapot", { status: 418 })) as unknown as typeof fetch,
+    );
+    expect(
+      await p418.publishTextPost(
+        { accessToken: "t", apiVersion: "202611", timeoutMs: 5000 },
+        intent,
+      ),
+    ).toMatchObject({ kind: "FAILED", errorCategory: "INTERNAL_ERROR", statusCode: 418 });
   });
 });

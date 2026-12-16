@@ -73,5 +73,23 @@ describe("publishingApi client", () => {
       vi.fn(async () => new Response("Internal error", { status: 500 })),
     );
     await expect(listPublications()).rejects.toThrow("Request failed with HTTP 500");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({}), { status: 400 })),
+    );
+    await expect(
+      createDraft("c", { linkedAccountId: "a", text: "t", visibility: "PUBLIC" }),
+    ).rejects.toThrow("Request failed with HTTP 400");
+    await expect(updateDraft("c", "d", { expectedVersionCount: 1 })).rejects.toThrow("HTTP 400");
+    await expect(listDraftVersions("d")).rejects.toThrow("HTTP 400");
+    await expect(
+      restoreDraftVersion("c", "d", { versionId: "v", expectedVersionCount: 1 }),
+    ).rejects.toThrow("HTTP 400");
+    await expect(deleteOrArchiveDraft("c", "d")).rejects.toThrow("HTTP 400");
+    await expect(previewDraft("c", "d")).rejects.toThrow("HTTP 400");
+    await expect(createApproval("c", "d", "v")).rejects.toThrow("HTTP 400");
+    await expect(revokeApproval("c", "ap")).rejects.toThrow("HTTP 400");
+    await expect(publishApprovedPost("c", "ap", "k")).rejects.toThrow("HTTP 400");
   });
 });

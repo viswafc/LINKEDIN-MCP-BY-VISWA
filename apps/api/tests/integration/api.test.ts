@@ -67,6 +67,22 @@ describe("Backend REST & Security Foundation", () => {
       oauthConfigured: false,
       message: expect.stringContaining("Phase 3"),
     });
+
+    const configuredApp = createApp({
+      config: parseEnv({
+        NODE_ENV: "test",
+        LINKEDIN_CLIENT_ID: "cid",
+        LINKEDIN_CLIENT_SECRET: "csec",
+        MCP_ENABLED: "true",
+        MCP_REQUIRE_AUTH: "true",
+      }),
+      logger: createLogger({ level: "silent", nodeEnv: "test" }),
+      db: createStubDb("up"),
+    }).app;
+    const confRes = await request(configuredApp).get("/api/v1/system/info");
+    expect(confRes.status).toBe(200);
+    expect(confRes.body.capabilities.linkedinIntegration.oauthConfigured).toBe(true);
+    expect(confRes.body.mcp.mode).toBe("authenticated-oauth21");
   });
 
   it("returns structured 404 for unknown routes", async () => {

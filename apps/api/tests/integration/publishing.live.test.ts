@@ -51,17 +51,25 @@ describe.skipIf(!testDbUrl)("Phase 3 Publishing Engine (Live PostgreSQL + Mocked
     publishTextPost: publishSpy,
   };
 
-  function makeTestApp(overridePubProvider?: LinkedInPublishingProvider) {
+  const sharedSessionSecret = randomBytes(32).toString("hex");
+  const sharedJwtSecret = randomBytes(32).toString("hex");
+  const sharedEncryptionKey = randomBytes(32).toString("base64");
+
+  function makeTestApp(
+    overridePubProvider?: LinkedInPublishingProvider,
+    envOverrides?: Record<string, string>,
+  ) {
     const config = parseEnv({
       NODE_ENV: "test",
       TEST_DATABASE_URL: testDbUrl,
-      SESSION_SECRET: randomBytes(32).toString("hex"),
-      JWT_SIGNING_SECRET: randomBytes(32).toString("hex"),
-      CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+      SESSION_SECRET: sharedSessionSecret,
+      JWT_SIGNING_SECRET: sharedJwtSecret,
+      CREDENTIAL_ENCRYPTION_KEY: sharedEncryptionKey,
       LINKEDIN_CLIENT_ID: "cid",
       LINKEDIN_CLIENT_SECRET: "csec",
       LINKEDIN_LIVE_PUBLISH_ENABLED: "false",
       MCP_ENABLED: "false",
+      ...envOverrides,
     });
     return createApp({
       config,
@@ -491,5 +499,477 @@ describe.skipIf(!testDbUrl)("Phase 3 Publishing Engine (Live PostgreSQL + Mocked
       .set("x-csrf-token", csrf)
       .send({ approvalId: appNew.body.approval.id, idempotencyKey: `idem-disc-${Date.now()}` });
     expect(pubDisconnected.status).toBe(409);
+  });
+
+  it("enforces concurrent single-publish guarantees, approval/credential expiry, scope loss, and crash recovery", async () => {
+    const { app, publishingService, draftService } = makeTestApp();
+    publishSpy.mockClear();
+
+    const agent = request.agent(app);
+    const pw = randomBytes(16).toString("hex");
+    const reg = await agent.post("/api/v1/auth/register").send({
+      email: `${testPrefix}-resilience@example.com`,
+      password: pw,
+      displayName: "Resilience User",
+    });
+    const csrf = reg.body.csrfToken as string;
+    const userId = reg.body.user.id as string;
+
+    const conn = await agent.post("/api/v1/linkedin/connect").set("x-csrf-token", csrf);
+    const state = new URL(conn.body.authorizeUrl as string).searchParams.get("state")!;
+    const cb = await agent
+      .get("/api/v1/linkedin/oauth/callback")
+      .query({ state, code: "code-resilience" });
+    const accountId = cb.body.account.id as string;
+
+    // 1. Concurrent publication requests with same idempotencyKey & different idempotencyKeys on same approval
+    const draftRes = await agent.post("/api/v1/drafts").set("x-csrf-token", csrf).send({
+      linkedAccountId: accountId,
+      text: "Concurrency & crash test v1",
+      visibility: "PUBLIC",
+    });
+    const draftId = draftRes.body.draft.id as string;
+    const v1Id = draftRes.body.draft.currentVersionId as string;
+
+    // Create a second version so we also exercise non-current version approval rejection + restore not found + preview versionId
+    const editRes = await agent
+      .patch(`/api/v1/drafts/${draftId}`)
+      .set("x-csrf-token", csrf)
+      .send({ text: "Concurrency & crash test v2", expectedVersionCount: 1 });
+    const v2Id = editRes.body.draft.currentVersionId as string;
+
+    expect(
+      (
+        await agent
+          .post(`/api/v1/drafts/${draftId}/approvals`)
+          .set("x-csrf-token", csrf)
+          .send({ draftVersionId: v1Id, confirmExactContent: true })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await agent
+          .post(`/api/v1/drafts/${draftId}/restore`)
+          .set("x-csrf-token", csrf)
+          .send({ versionId: "00000000-0000-4000-8000-000000000000", expectedVersionCount: 2 })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await agent
+          .post(`/api/v1/drafts/${draftId}/preview`)
+          .set("x-csrf-token", csrf)
+          .send({ versionId: v1Id })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await agent
+          .post("/api/v1/drafts/00000000-0000-4000-8000-000000000000/preview")
+          .set("x-csrf-token", csrf)
+          .send({})
+      ).status,
+    ).toBe(404);
+
+    // Concurrent same-idempotencyKey submissions -> at most one provider invocation
+    nextOutcome = {
+      kind: "PUBLISHED",
+      providerPostId: "urn:li:share:conc-1",
+      statusCode: 201,
+      requestId: "li-conc-1",
+    };
+    const appConc1 = await agent
+      .post(`/api/v1/drafts/${draftId}/approvals`)
+      .set("x-csrf-token", csrf)
+      .send({ draftVersionId: v2Id, confirmExactContent: true });
+    const sameKey = `idem-conc-same-${Date.now()}`;
+    const [r1, r2] = await Promise.all([
+      agent
+        .post("/api/v1/publications")
+        .set("x-csrf-token", csrf)
+        .send({ approvalId: appConc1.body.approval.id, idempotencyKey: sameKey }),
+      agent
+        .post("/api/v1/publications")
+        .set("x-csrf-token", csrf)
+        .send({ approvalId: appConc1.body.approval.id, idempotencyKey: sameKey }),
+    ]);
+    const sameStatuses = [r1.status, r2.status].sort((a, b) => a - b);
+    expect(sameStatuses[0]).toBe(201);
+    expect([201, 409]).toContain(sameStatuses[1]);
+    expect(publishSpy).toHaveBeenCalledTimes(1);
+
+    // Cannot revoke already-consumed approval -> 409
+    expect(
+      (
+        await agent
+          .post(`/api/v1/approvals/${appConc1.body.approval.id}/revoke`)
+          .set("x-csrf-token", csrf)
+      ).status,
+    ).toBe(409);
+
+    // Filter publications by status and linkedAccountId
+    const filteredPubs = await agent.get(
+      `/api/v1/publications?status=PUBLISHED&linkedAccountId=${accountId}&limit=10&offset=0`,
+    );
+    expect(filteredPubs.status).toBe(200);
+    expect(filteredPubs.body.publications).toHaveLength(1);
+
+    // Concurrent different-idempotencyKey submissions on same approval -> strictly one wins, one 409
+    publishSpy.mockClear();
+    const appConc2 = await agent
+      .post(`/api/v1/drafts/${draftId}/approvals`)
+      .set("x-csrf-token", csrf)
+      .send({ draftVersionId: v2Id, confirmExactContent: true });
+    const [dA, dB] = await Promise.all([
+      agent
+        .post("/api/v1/publications")
+        .set("x-csrf-token", csrf)
+        .send({
+          approvalId: appConc2.body.approval.id,
+          idempotencyKey: `idem-diff-a-${Date.now()}`,
+        }),
+      agent
+        .post("/api/v1/publications")
+        .set("x-csrf-token", csrf)
+        .send({
+          approvalId: appConc2.body.approval.id,
+          idempotencyKey: `idem-diff-b-${Date.now()}`,
+        }),
+    ]);
+    expect([dA.status, dB.status].sort((a, b) => a - b)).toEqual([201, 409]);
+    expect(publishSpy).toHaveBeenCalledTimes(1);
+
+    // 2. Approval expiration -> GET reports EXPIRED, revoke returns 409, publish returns 409
+    publishSpy.mockClear();
+    const appExp = await agent
+      .post(`/api/v1/drafts/${draftId}/approvals`)
+      .set("x-csrf-token", csrf)
+      .send({ draftVersionId: v2Id, confirmExactContent: true });
+    await db.prisma!.publicationApproval.update({
+      where: { id: appExp.body.approval.id },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+    const expGet = await agent.get(`/api/v1/approvals/${appExp.body.approval.id}`);
+    expect(expGet.body.approval.status).toBe("EXPIRED");
+    expect(
+      (
+        await agent
+          .post(`/api/v1/drafts/${draftId}/approvals`)
+          .set("x-csrf-token", csrf)
+          .send({ draftVersionId: v2Id, confirmExactContent: true })
+      ).status,
+    ).toBe(201);
+    const expPub = await agent
+      .post("/api/v1/publications")
+      .set("x-csrf-token", csrf)
+      .send({ approvalId: appExp.body.approval.id, idempotencyKey: `idem-exp-${Date.now()}` });
+    expect(expPub.status).toBe(409);
+    expect(publishSpy).not.toHaveBeenCalled();
+
+    // 3. Crash recovery: stale PUBLISHING row transitions safely to OUTCOME_UNKNOWN without re-publishing
+    const appCrash = await agent
+      .post(`/api/v1/drafts/${draftId}/approvals`)
+      .set("x-csrf-token", csrf)
+      .send({ draftVersionId: v2Id, confirmExactContent: true });
+    const crashIdemKey = `idem-crash-${Date.now()}`;
+    const staleDate = new Date(Date.now() - 120_000);
+    const crashedPub = await db.prisma!.publication.create({
+      data: {
+        ownerUserId: userId,
+        linkedAccountId: accountId,
+        draftId,
+        draftVersionId: v2Id,
+        approvalId: appCrash.body.approval.id,
+        status: "PUBLISHING",
+        provider: "linkedin",
+        approvedText: "Concurrency & crash test v2",
+        visibility: "PUBLIC",
+        contentHash: editRes.body.draft.currentVersion.contentHash,
+        idempotencyKey: crashIdemKey,
+        createdAt: staleDate,
+      },
+    });
+    await db.prisma!.publicationAttempt.create({
+      data: {
+        publicationId: crashedPub.id,
+        attemptNumber: 1,
+        status: "STARTED",
+        startedAt: staleDate,
+      },
+    });
+    await db.prisma!.idempotencyRecord.create({
+      data: {
+        ownerUserId: userId,
+        idempotencyKey: crashIdemKey,
+        requestFingerprint: "a".repeat(64),
+        publicationId: crashedPub.id,
+        status: "PUBLISHING",
+      },
+    });
+    await db.prisma!.publicationApproval.update({
+      where: { id: appCrash.body.approval.id },
+      data: { status: "CONSUMED", consumedAt: staleDate },
+    });
+
+    const reconciledCount = await publishingService.reconcileStalePublishing();
+    expect(reconciledCount).toBe(1);
+    const postCrashGet = await agent.get(`/api/v1/publications/${crashedPub.id}`);
+    expect(postCrashGet.status).toBe(200);
+    expect(postCrashGet.body.publication.status).toBe("OUTCOME_UNKNOWN");
+    expect(postCrashGet.body.publication.attempts[0].status).toBe("OUTCOME_UNKNOWN");
+    expect(publishSpy).not.toHaveBeenCalled();
+
+    // 4. Unexpected provider exception -> recorded cleanly as OUTCOME_UNKNOWN
+    const appThrow = await agent
+      .post(`/api/v1/drafts/${draftId}/approvals`)
+      .set("x-csrf-token", csrf)
+      .send({ draftVersionId: v2Id, confirmExactContent: true });
+    const { app: throwingApp } = makeTestApp({
+      isLiveHttpProvider: false,
+      publishTextPost: async () => {
+        throw new Error("Socket hang up");
+      },
+    });
+    const throwAgent = request.agent(throwingApp);
+    const throwLogin = await throwAgent.post("/api/v1/auth/login").send({
+      email: `${testPrefix}-resilience@example.com`,
+      password: pw,
+    });
+    const throwRes = await throwAgent
+      .post("/api/v1/publications")
+      .set("x-csrf-token", throwLogin.body.csrfToken)
+      .send({ approvalId: appThrow.body.approval.id, idempotencyKey: `idem-throw-${Date.now()}` });
+    expect(throwRes.status).toBe(200);
+    expect(throwRes.body.publication.status).toBe("OUTCOME_UNKNOWN");
+
+    // 4b. Vault decryption failure -> 500 INTERNAL_ERROR and cleanly marks FAILED (never stuck in PUBLISHING)
+    const appDecryptFail = await agent
+      .post(`/api/v1/drafts/${draftId}/approvals`)
+      .set("x-csrf-token", csrf)
+      .send({ draftVersionId: v2Id, confirmExactContent: true });
+    const { app: badKeyApp } = makeTestApp(mockPubProvider, {
+      CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+    });
+    const badKeyAgent = request.agent(badKeyApp);
+    const badKeyLogin = await badKeyAgent.post("/api/v1/auth/login").send({
+      email: `${testPrefix}-resilience@example.com`,
+      password: pw,
+    });
+    const badKeyIdem = `idem-badkey-${Date.now()}`;
+    const badKeyRes = await badKeyAgent
+      .post("/api/v1/publications")
+      .set("x-csrf-token", badKeyLogin.body.csrfToken)
+      .send({ approvalId: appDecryptFail.body.approval.id, idempotencyKey: badKeyIdem });
+    expect(badKeyRes.status).toBe(500);
+    const failedPubRow = await db.prisma!.publication.findFirst({
+      where: { ownerUserId: userId, idempotencyKey: badKeyIdem },
+      include: { attempts: true },
+    });
+    expect(failedPubRow?.status).toBe("FAILED");
+    expect(failedPubRow?.attempts[0]?.status).toBe("FAILED");
+
+    // 5. NODE_ENV=test blocks live HTTP provider EVEN if LINKEDIN_LIVE_PUBLISH_ENABLED=true
+    const appLiveFlag = await agent
+      .post(`/api/v1/drafts/${draftId}/approvals`)
+      .set("x-csrf-token", csrf)
+      .send({ draftVersionId: v2Id, confirmExactContent: true });
+    const { app: testEnvLiveApp } = makeTestApp(
+      { isLiveHttpProvider: true, publishTextPost: publishSpy },
+      { LINKEDIN_LIVE_PUBLISH_ENABLED: "true" },
+    );
+    const testEnvAgent = request.agent(testEnvLiveApp);
+    const testEnvLogin = await testEnvAgent.post("/api/v1/auth/login").send({
+      email: `${testPrefix}-resilience@example.com`,
+      password: pw,
+    });
+    const blockedInTest = await testEnvAgent
+      .post("/api/v1/publications")
+      .set("x-csrf-token", testEnvLogin.body.csrfToken)
+      .send({
+        approvalId: appLiveFlag.body.approval.id,
+        idempotencyKey: `idem-live-test-${Date.now()}`,
+      });
+    expect(blockedInTest.status).toBe(403);
+    expect(blockedInTest.body.error.code).toBe("CAPABILITY_UNAVAILABLE");
+
+    // 6. Missing w_member_social scope -> 403 INSUFFICIENT_SCOPE on approval and publish
+    await db.prisma!.linkedAccount.update({
+      where: { id: accountId },
+      data: { grantedScopes: ["openid", "profile"] },
+    });
+    const scopeAppRes = await agent
+      .post(`/api/v1/drafts/${draftId}/approvals`)
+      .set("x-csrf-token", csrf)
+      .send({ draftVersionId: v2Id, confirmExactContent: true });
+    expect(scopeAppRes.status).toBe(409);
+    expect(scopeAppRes.body.error.code).toBe("INSUFFICIENT_SCOPE");
+    expect(
+      (
+        await agent
+          .post("/api/v1/publications")
+          .set("x-csrf-token", csrf)
+          .send({
+            approvalId: appLiveFlag.body.approval.id,
+            idempotencyKey: `idem-scope-${Date.now()}`,
+          })
+      ).status,
+    ).toBe(403);
+
+    // Restore scope, then test credential expiration -> 401 TOKEN_EXPIRED & REAUTHORIZATION_REQUIRED persisted
+    await db.prisma!.linkedAccount.update({
+      where: { id: accountId },
+      data: {
+        grantedScopes: ["openid", "profile", "email", "w_member_social"],
+        tokenExpiresAt: new Date(Date.now() - 5000),
+      },
+    });
+    expect(
+      (
+        await agent
+          .post(`/api/v1/drafts/${draftId}/approvals`)
+          .set("x-csrf-token", csrf)
+          .send({ draftVersionId: v2Id, confirmExactContent: true })
+      ).status,
+    ).toBe(409);
+    const expiredPubRes = await agent
+      .post("/api/v1/publications")
+      .set("x-csrf-token", csrf)
+      .send({
+        approvalId: appLiveFlag.body.approval.id,
+        idempotencyKey: `idem-tokexp-${Date.now()}`,
+      });
+    expect(expiredPubRes.status).toBe(401);
+    expect(expiredPubRes.body.error.code).toBe("TOKEN_EXPIRED");
+    const updatedAcct = await db.prisma!.linkedAccount.findUnique({ where: { id: accountId } });
+    expect(updatedAcct?.status).toBe("REAUTHORIZATION_REQUIRED");
+
+    // 7. Archived draft & empty draft approval rejections
+    await db.prisma!.linkedAccount.update({
+      where: { id: accountId },
+      data: { status: "CONNECTED", tokenExpiresAt: new Date(Date.now() + 600_000) },
+    });
+    const emptyDraft = await agent
+      .post("/api/v1/drafts")
+      .set("x-csrf-token", csrf)
+      .send({ linkedAccountId: accountId, text: "   ", visibility: "PUBLIC" });
+    expect(
+      (
+        await agent
+          .post(`/api/v1/drafts/${emptyDraft.body.draft.id}/approvals`)
+          .set("x-csrf-token", csrf)
+          .send({
+            draftVersionId: emptyDraft.body.draft.currentVersionId,
+            confirmExactContent: true,
+          })
+      ).status,
+    ).toBe(400);
+
+    await agent
+      .delete(`/api/v1/drafts/${emptyDraft.body.draft.id}?archive=true`)
+      .set("x-csrf-token", csrf);
+    expect(
+      (
+        await agent
+          .post(`/api/v1/drafts/${emptyDraft.body.draft.id}/approvals`)
+          .set("x-csrf-token", csrf)
+          .send({
+            draftVersionId: emptyDraft.body.draft.currentVersionId,
+            confirmExactContent: true,
+          })
+      ).status,
+    ).toBe(409);
+
+    // 8. Additional draft/approval edge branches (archived list, 404s, valid restore, disconnected approval, expired revoke 409)
+    const archList = await agent.get("/api/v1/drafts?status=ARCHIVED");
+    expect(archList.status).toBe(200);
+    expect(archList.body.drafts.length).toBeGreaterThanOrEqual(1);
+
+    expect(
+      (await agent.get("/api/v1/drafts/00000000-0000-4000-8000-000000000000/versions")).status,
+    ).toBe(404);
+    expect(
+      (
+        await agent
+          .patch("/api/v1/drafts/00000000-0000-4000-8000-000000000000")
+          .set("x-csrf-token", csrf)
+          .send({ text: "x", expectedVersionCount: 1 })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await agent
+          .delete("/api/v1/drafts/00000000-0000-4000-8000-000000000000")
+          .set("x-csrf-token", csrf)
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await agent.patch(`/api/v1/drafts/${draftId}`).set("x-csrf-token", csrf).send({
+          linkedAccountId: "00000000-0000-4000-8000-000000000000",
+          expectedVersionCount: 2,
+        })
+      ).status,
+    ).toBe(404);
+
+    // Valid restore back to v1 -> creates v3 & verify draftService.getVersion
+    const fetchedV1 = await draftService.getVersion(userId, draftId, v1Id);
+    expect(fetchedV1.versionNumber).toBe(1);
+    await expect(
+      draftService.getVersion(userId, draftId, "00000000-0000-4000-8000-000000000000"),
+    ).rejects.toThrow(/not found/i);
+
+    const restored = await agent
+      .post(`/api/v1/drafts/${draftId}/restore`)
+      .set("x-csrf-token", csrf)
+      .send({ versionId: v1Id, expectedVersionCount: 2 });
+    expect(restored.status).toBe(200);
+    expect(restored.body.draft.versionCount).toBe(3);
+
+    const expApprovalForRevoke = await agent
+      .post(`/api/v1/drafts/${draftId}/approvals`)
+      .set("x-csrf-token", csrf)
+      .send({ draftVersionId: restored.body.draft.currentVersionId, confirmExactContent: true });
+    await db.prisma!.publicationApproval.update({
+      where: { id: expApprovalForRevoke.body.approval.id },
+      data: { status: "EXPIRED" },
+    });
+    expect(
+      (
+        await agent
+          .post(`/api/v1/approvals/${expApprovalForRevoke.body.approval.id}/revoke`)
+          .set("x-csrf-token", csrf)
+      ).status,
+    ).toBe(409);
+
+    // Disconnected account during createApproval -> 409 INVALID_STATE
+    await db.prisma!.linkedAccount.update({
+      where: { id: accountId },
+      data: { status: "DISCONNECTED" },
+    });
+    expect(
+      (
+        await agent
+          .post(`/api/v1/drafts/${draftId}/approvals`)
+          .set("x-csrf-token", csrf)
+          .send({ draftVersionId: restored.body.draft.currentVersionId, confirmExactContent: true })
+      ).status,
+    ).toBe(409);
+
+    // Additional query/route branches: GET /api/v1/auth/me without ?refreshCsrf=1, drafts pagination, version route, visibility patch, and reconcile no-op
+    const meRes = await agent.get("/api/v1/auth/me");
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.user.email).toContain("resilience");
+    const verRouteRes = await agent.get(`/api/v1/drafts/${draftId}/versions/${v1Id}`);
+    expect(verRouteRes.status).toBe(200);
+    expect(verRouteRes.body.version.versionNumber).toBe(1);
+    const visPatch = await agent
+      .patch(`/api/v1/drafts/${draftId}`)
+      .set("x-csrf-token", csrf)
+      .send({ visibility: "CONNECTIONS", linkedAccountId: accountId, expectedVersionCount: 3 });
+    expect(visPatch.status).toBe(200);
+    expect(visPatch.body.draft.currentVersion.visibility).toBe("CONNECTIONS");
+    const pageDrafts = await agent.get("/api/v1/drafts?limit=5&offset=0");
+    expect(pageDrafts.status).toBe(200);
+    expect(await publishingService.reconcileStalePublishing()).toBe(0);
   });
 });

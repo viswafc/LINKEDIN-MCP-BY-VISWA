@@ -68,7 +68,7 @@ const envSchema = z
     LINKEDIN_API_VERSION: z
       .string()
       .regex(/^\d{6}$/, "LINKEDIN_API_VERSION must be YYYYMM format")
-      .default("202601"),
+      .default("202611"),
     LINKEDIN_PUBLISH_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(15_000),
     PUBLICATION_APPROVAL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
     PUBLICATION_RATE_LIMIT: z.coerce.number().int().min(1).max(100).default(10),

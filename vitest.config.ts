@@ -4,6 +4,13 @@ export default defineConfig({
   test: {
     fileParallelism: false,
     testTimeout: 15000,
+    coverage: {
+      provider: "v8",
+      thresholds: {
+        statements: 90,
+        branches: 85,
+      },
+    },
     projects: [
       {
         test: {
