@@ -1,7 +1,7 @@
 export const APP_NAME = "LINKEDIN MCP BY VISWA";
 export const APP_TAGLINE = "Connect once. Manage through any compatible AI.";
-export const APP_VERSION = "0.4.0";
-export const CURRENT_PHASE = "Phase 4 — Universal MCP Server";
+export const APP_VERSION = "0.5.0";
+export const CURRENT_PHASE = "Phase 5 — AI Platform Interoperability";
 export const REPOSITORY_URL = "https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA";
 export const LINKEDIN_POST_MAX_LENGTH = 3000;
 

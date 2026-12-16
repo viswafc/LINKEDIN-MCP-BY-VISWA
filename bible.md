@@ -7,25 +7,25 @@
 - **Project:** LINKEDIN MCP BY VISWA — _"Connect once. Manage through any compatible AI."_
 - **Owner:** VISWA AG (`viswafc`) | **License:** MIT (`LICENSE`)
 - **Repo:** `https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA.git`
-- **Current Branch:** `feat/phase-4-universal-mcp-server` (stacked on `feat/phase-3-linkedin-publishing-engine` @ `7d3aa7f`)
-- **Current Milestone:** **Phase 4 — Universal MCP Server (`LOCAL & MOCKED E2E VERIFIED — CONTINUING AUTONOMOUSLY TO PHASE 5`)**
+- **Current Branch:** `feat/phase-5-ai-platform-integration` (stacked on `feat/phase-4-universal-mcp-server` @ `e6ba41e`)
+- **Current Milestone:** **Phase 5 — AI Platform Interoperability (`IN VERIFICATION — PROCEEDING TO PHASE 6`)**
 
 ## 2. Live Environment & Verified Baseline
 
-- **Runtime:** Windows 11, Node.js LTS, npm workspaces (`@linkedin-mcp/shared`, `apps/api`, `apps/web`), Express 5, React 19, Vite, Tailwind CSS, Prisma 7 (`v7.10.1`), PostgreSQL 19.0 (`postgresql-x64-19` on `127.0.0.1:5432`).
-- **Automated Checks:** `npm run check` PASS (`19` test files, `76/76` tests passing), `npm run test:coverage` PASS (`96.89%` statements >= `90%`, `85.38%` branches >= `85%`), `npm audit` (`0` vulnerabilities).
-- **Safety Gate:** `LINKEDIN_LIVE_PUBLISH_ENABLED=false` + `NODE_ENV=test` guard; external public MCP remains disabled (`127.0.0.1` / `localhost` only). Zero real LinkedIn posts published.
+- **Runtime:** Windows 11, Node.js LTS, npm workspaces, Express 5, React 19, Prisma 7 (`v7.10.1`), PostgreSQL 19.0 (`127.0.0.1:5432`).
+- **Safety Gate:** `LINKEDIN_LIVE_PUBLISH_ENABLED=false` + `NODE_ENV=test` guard; external public MCP remains disabled (`127.0.0.1` / `localhost` only). Zero real LinkedIn posts published or scheduled.
 
 ## 3. Completed Work Across Phases
 
-- **Phase 0–2 (Gate C PASS on `main` @ `fe36f8e`):** PostgreSQL 19.0 isolated DBs, Argon2id auth, CSRF, AES-256-GCM vault, live LinkedIn OAuth (`CONNECTED`, `w_member_social`).
-- **Phase 3 (PR #3 @ `7d3aa7f`, CI PASS, awaiting owner Milestone 3.12 live post approval):** Drafts, immutable versions, previews, human approval gateway, atomic idempotency, crash recovery (`reconcileStalePublishing`), official `/rest/posts` (`202611`) adapter, `PublishingPage` UI.
-- **Phase 4 (`feat/phase-4-universal-mcp-server`):** Full `16`-tool MCP Streamable HTTP suite + `linkedin://capabilities` resource, least-privilege OAuth 2.1 scopes (`account:*`, `draft:*`, `publish:request`, `publish:execute`), JWT-grant intersection, `GET /oauth/authorize` consent metadata, and E2E approval-bypass/tenant-isolation verification.
+- **Phase 0–2 (Gate C PASS on `main` @ `fe36f8e`)**
+- **Phase 3 (PR #3 @ `7d3aa7f`, CI PASS, awaiting owner Milestone 3.12 approval)**
+- **Phase 4 (PR #4 @ `e6ba41e`, CI PASS):** `16`-tool MCP server + hardened OAuth 2.1.
+- **Phase 5 (`feat/phase-5-ai-platform-integration`):** `GET /api/v1/system/integrations`, `GET /api/v1/openapi.json`, compatibility matrix (Cursor, VS Code, Gemini CLI/API/Consumer, Claude, ChatGPT), client templates (`docs/phase-5/examples/`).
 
 ## 4. Pending Owner Approvals & Next Action
 
-- **Owner Approval Required:** Milestone 3.12 single live LinkedIn text post test; merging PR #3 / stacked PRs into `main`; public MCP deployment.
-- **Autonomous Next Step:** Push Phase 4 PR -> verify CI -> execute **Phase 5 (AI Platform Interoperability)** -> **Phase 6 (Advanced Content Management architecture & mocked workflows)**.
+- **Owner Approval Required:** Milestone 3.12 single live LinkedIn text post test; merging PR #3 / PR #4 / PR #5 into `main`; public MCP HTTPS deployment.
+- **Autonomous Next Step:** Verify Phase 5 CI -> execute **Phase 6 (Persistent Scheduling & Media Publishing Architecture + Mocked Tests)**.
 
 ## 5. Key Commands
 
