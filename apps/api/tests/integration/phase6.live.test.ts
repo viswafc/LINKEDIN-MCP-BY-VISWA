@@ -81,7 +81,8 @@ describe.skipIf(!testDbUrl)(
     let appInstance: ReturnType<typeof createApp>;
     const sharedSessionSecret = randomBytes(32).toString("hex");
     const sharedJwtSecret = randomBytes(32).toString("hex");
-    const sharedEncryptionKey = randomBytes(32).toString("base64");
+    const sharedEncryptionKey =
+      process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64");
 
     function baseEnv() {
       return parseEnv({

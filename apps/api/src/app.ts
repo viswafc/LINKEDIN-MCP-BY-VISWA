@@ -187,6 +187,7 @@ export function createApp(options: {
   const oauth21Service = createOAuth21Service({
     prisma: db.prisma,
     config,
+    vault,
     audit,
   });
   const publishingProvider =

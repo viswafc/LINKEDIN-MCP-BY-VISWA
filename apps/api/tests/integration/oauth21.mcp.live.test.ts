@@ -51,7 +51,8 @@ describe.skipIf(!testDbUrl)(
         TEST_DATABASE_URL: testDbUrl,
         SESSION_SECRET: randomBytes(32).toString("hex"),
         JWT_SIGNING_SECRET: randomBytes(32).toString("hex"),
-        CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+        CREDENTIAL_ENCRYPTION_KEY:
+          process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64"),
         LINKEDIN_CLIENT_ID: "cid",
         LINKEDIN_CLIENT_SECRET: "csec",
         MCP_ENABLED: "true",
@@ -531,6 +532,224 @@ describe.skipIf(!testDbUrl)(
         client_id: clientId,
       });
       expect(expRefresh.status).toBe(400);
+    });
+
+    it("enforces asymmetric RS256 JWKS discovery, key rotation, RFC 7009 revocation, and strict redirect validation", async () => {
+      const asMeta = await request(appInstance.app).get("/.well-known/oauth-authorization-server");
+      expect(asMeta.status).toBe(200);
+      expect(asMeta.body.jwks_uri).toBe("http://127.0.0.1:3000/.well-known/jwks.json");
+      expect(asMeta.body.revocation_endpoint).toBe("http://127.0.0.1:3000/oauth/revoke");
+
+      const jwksRes = await request(appInstance.app).get("/.well-known/jwks.json");
+      expect(jwksRes.status).toBe(200);
+      expect(Array.isArray(jwksRes.body.keys)).toBe(true);
+      expect(jwksRes.body.keys.length).toBeGreaterThanOrEqual(1);
+      for (const jwk of jwksRes.body.keys as Record<string, unknown>[]) {
+        expect(jwk["alg"]).toBe("RS256");
+        expect(jwk["use"]).toBe("sig");
+        expect(typeof jwk["kid"]).toBe("string");
+        expect(jwk["d"]).toBeUndefined();
+        expect(jwk["p"]).toBeUndefined();
+        expect(jwk["q"]).toBeUndefined();
+      }
+
+      // Malicious redirect URIs rejected
+      for (const badUri of [
+        "not-a-url",
+        "http://evil.example.com/cb",
+        "https://app.example.com/cb#fragment",
+        "https://user:pass@app.example.com/cb",
+      ]) {
+        const badDcr = await request(appInstance.app)
+          .post("/oauth/register")
+          .send({
+            client_name: `${testPrefix}-bad-uri`,
+            redirect_uris: [badUri],
+          });
+        expect(badDcr.status).toBe(400);
+      }
+
+      // Register valid client and authorize
+      const dcr = await request(appInstance.app)
+        .post("/oauth/register")
+        .send({
+          client_name: `${testPrefix}-jwks-client`,
+          redirect_uris: ["http://127.0.0.1:8790/callback"],
+        });
+      expect(dcr.status).toBe(201);
+      const clientId = dcr.body.client_id as string;
+
+      const agent = request.agent(appInstance.app);
+      const reg = await agent.post("/api/v1/auth/register").send({
+        email: `${testPrefix}-jwks@example.com`,
+        password: "StrongPassword!1234",
+        displayName: "JWKS User",
+      });
+      expect(reg.status).toBe(201);
+      const csrf = reg.body.csrfToken as string;
+
+      const verifier = randomBytes(32).toString("base64url");
+      const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+      const authz = await agent.post("/oauth/authorize").set("x-csrf-token", csrf).send({
+        client_id: clientId,
+        redirect_uri: "http://127.0.0.1:8790/callback",
+        resource: "http://127.0.0.1:3000/mcp",
+        scope: "account:read",
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+      });
+      expect(authz.status).toBe(200);
+
+      const tok1 = await request(appInstance.app).post("/oauth/token").send({
+        grant_type: "authorization_code",
+        code: authz.body.code,
+        client_id: clientId,
+        redirect_uri: "http://127.0.0.1:8790/callback",
+        code_verifier: verifier,
+      });
+      expect(tok1.status).toBe(200);
+      const access1 = tok1.body.access_token as string;
+      const header1 = JSON.parse(Buffer.from(access1.split(".")[0]!, "base64url").toString("utf8"));
+      expect(header1.alg).toBe("RS256");
+      expect(typeof header1.kid).toBe("string");
+
+      // Legacy HS256 JWT is rejected by asymmetric verifier
+      const legacyHs256 = await new SignJWT({
+        scope: "account:read",
+        client_id: clientId,
+        grant_id: randomBytes(16).toString("hex"),
+      })
+        .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+        .setIssuer("http://127.0.0.1:3000")
+        .setAudience("http://127.0.0.1:3000/mcp")
+        .setSubject(reg.body.user.id)
+        .setExpirationTime("5m")
+        .sign(new TextEncoder().encode("a".repeat(64)));
+      const mcpHs256 = await fetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${legacyHs256}`,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 20, method: "initialize", params: {} }),
+      });
+      expect(mcpHs256.status).toBe(401);
+
+      // Mismatched resource on refresh_token is rejected
+      const badResourceRefresh = await request(appInstance.app).post("/oauth/token").send({
+        grant_type: "refresh_token",
+        refresh_token: tok1.body.refresh_token,
+        client_id: clientId,
+        resource: "https://other.example.com/mcp",
+      });
+      expect(badResourceRefresh.status).toBe(400);
+
+      // Rotate signing key -> old token still verifies (VERIFY_ONLY), new token uses new kid
+      const rotatedKey = await appInstance.oauth21Service.rotateSigningKey();
+      expect(rotatedKey.kid).not.toBe(header1.kid);
+
+      const mcpOldKey = await fetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          Authorization: `Bearer ${access1}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 21,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "jwks-test", version: "1.0.0" },
+          },
+        }),
+      });
+      expect(mcpOldKey.status).toBe(200);
+
+      const tok2 = await request(appInstance.app).post("/oauth/token").send({
+        grant_type: "refresh_token",
+        refresh_token: tok1.body.refresh_token,
+        client_id: clientId,
+      });
+      expect(tok2.status).toBe(200);
+      const access2 = tok2.body.access_token as string;
+      const header2 = JSON.parse(Buffer.from(access2.split(".")[0]!, "base64url").toString("utf8"));
+      expect(header2.kid).toBe(rotatedKey.kid);
+
+      // Retire the old kid specifically -> access1 fails (401), access2 succeeds (200)
+      await appInstance.oauth21Service.rotateSigningKey({ retireKids: [header1.kid] });
+      const mcpRetiredKey = await fetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${access1}`,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 22, method: "initialize", params: {} }),
+      });
+      expect(mcpRetiredKey.status).toBe(401);
+
+      // RFC 7009 revocation via access_token revokes grant & blocks /mcp
+      const revokeRes = await request(appInstance.app).post("/oauth/revoke").send({
+        token: access2,
+        client_id: clientId,
+        token_type_hint: "access_token",
+      });
+      expect(revokeRes.status).toBe(200);
+
+      const mcpRevoked = await fetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${access2}`,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 23, method: "initialize", params: {} }),
+      });
+      expect(mcpRevoked.status).toBe(401);
+
+      // Idempotent RFC 7009 revocation for unknown token
+      const revokeUnknown = await request(appInstance.app).post("/oauth/revoke").send({
+        token: "non-existent-token",
+        client_id: clientId,
+      });
+      expect(revokeUnknown.status).toBe(200);
+
+      // RFC 7009 revocation via refresh_token on a fresh grant
+      const authzRevokeRefresh = await agent
+        .post("/oauth/authorize")
+        .set("x-csrf-token", csrf)
+        .send({
+          client_id: clientId,
+          redirect_uri: "http://127.0.0.1:8790/callback",
+          resource: "http://127.0.0.1:3000/mcp",
+          scope: "account:read",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+        });
+      const tokRevokeRefresh = await request(appInstance.app).post("/oauth/token").send({
+        grant_type: "authorization_code",
+        code: authzRevokeRefresh.body.code,
+        client_id: clientId,
+        redirect_uri: "http://127.0.0.1:8790/callback",
+        code_verifier: verifier,
+      });
+      expect(tokRevokeRefresh.status).toBe(200);
+
+      const revokeRefreshRes = await request(appInstance.app).post("/oauth/revoke").send({
+        token: tokRevokeRefresh.body.refresh_token,
+        client_id: clientId,
+        token_type_hint: "refresh_token",
+      });
+      expect(revokeRefreshRes.status).toBe(200);
+
+      const refreshAfterRevoke = await request(appInstance.app).post("/oauth/token").send({
+        grant_type: "refresh_token",
+        refresh_token: tokRevokeRefresh.body.refresh_token,
+        client_id: clientId,
+      });
+      expect(refreshAfterRevoke.status).toBe(400);
     });
   },
 );

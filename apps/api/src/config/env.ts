@@ -91,6 +91,8 @@ const envSchema = z
       ),
     AUTH_ISSUER_URL: optionalNonEmpty,
     MCP_RESOURCE_URL: optionalNonEmpty,
+    OAUTH_SIGNING_ALG: z.enum(["RS256", "ES256"]).default("RS256"),
+    OAUTH_ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV !== "test" && !data.DATABASE_URL) {
@@ -142,11 +144,32 @@ const envSchema = z
             "Unauthenticated MCP endpoint (MCP_REQUIRE_AUTH=false) is forbidden in production",
         });
       }
-      if (data.HOST === "0.0.0.0" && data.APP_BASE_URL.startsWith("http://")) {
+      if (data.APP_BASE_URL.startsWith("http://")) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["APP_BASE_URL"],
           message: "Production APP_BASE_URL must use HTTPS",
+        });
+      }
+      if (data.AUTH_ISSUER_URL && data.AUTH_ISSUER_URL.startsWith("http://")) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["AUTH_ISSUER_URL"],
+          message: "Production AUTH_ISSUER_URL must use HTTPS",
+        });
+      }
+      if (data.MCP_RESOURCE_URL && data.MCP_RESOURCE_URL.startsWith("http://")) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["MCP_RESOURCE_URL"],
+          message: "Production MCP_RESOURCE_URL must use HTTPS",
+        });
+      }
+      if (data.MCP_ALLOWED_HOSTS.some((host) => host.includes("*"))) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["MCP_ALLOWED_HOSTS"],
+          message: "Wildcard hosts in MCP_ALLOWED_HOSTS are forbidden in production",
         });
       }
       for (const secretField of [

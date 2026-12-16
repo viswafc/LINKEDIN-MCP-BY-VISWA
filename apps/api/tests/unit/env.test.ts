@@ -109,4 +109,30 @@ describe("parseEnv", () => {
       }),
     ).toThrow(/32 bytes/);
   });
+
+  it("fails closed in production on http issuer/resource URLs or wildcard MCP_ALLOWED_HOSTS", () => {
+    const baseProd = {
+      NODE_ENV: "production",
+      DATABASE_URL: "postgresql://user:super_secret_pw@db.example.com:5432/prod",
+      APP_BASE_URL: "https://mcp.example.com",
+      CORS_ALLOWED_ORIGINS: "https://app.example.com",
+      SESSION_SECRET: "a".repeat(32),
+      JWT_SIGNING_SECRET: "b".repeat(32),
+      CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+      MCP_ENABLED: "true",
+      MCP_REQUIRE_AUTH: "true",
+    };
+
+    expect(() => parseEnv({ ...baseProd, AUTH_ISSUER_URL: "http://mcp.example.com" })).toThrow(
+      /AUTH_ISSUER_URL/,
+    );
+
+    expect(() => parseEnv({ ...baseProd, MCP_RESOURCE_URL: "http://mcp.example.com/mcp" })).toThrow(
+      /MCP_RESOURCE_URL/,
+    );
+
+    expect(() => parseEnv({ ...baseProd, MCP_ALLOWED_HOSTS: "*.example.com" })).toThrow(
+      /MCP_ALLOWED_HOSTS/,
+    );
+  });
 });
