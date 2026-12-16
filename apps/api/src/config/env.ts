@@ -65,6 +65,14 @@ const envSchema = z
           .map((s) => s.trim())
           .filter(Boolean),
       ),
+    LINKEDIN_API_VERSION: z
+      .string()
+      .regex(/^\d{6}$/, "LINKEDIN_API_VERSION must be YYYYMM format")
+      .default("202601"),
+    LINKEDIN_PUBLISH_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(15_000),
+    PUBLICATION_APPROVAL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+    PUBLICATION_RATE_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
+    LINKEDIN_LIVE_PUBLISH_ENABLED: booleanFromEnv("false"),
 
     // MCP & OAuth 2.1 Resource Server
     MCP_ENABLED: booleanFromEnv("true"),
