@@ -185,3 +185,19 @@ export const PublicationSummarySchema = z.object({
   attempts: z.array(PublicationAttemptSchema).optional(),
 });
 export type PublicationSummaryDto = z.infer<typeof PublicationSummarySchema>;
+
+export const ApprovalRequestToolOutputSchema = z.object({
+  approvalRequired: z.literal(true),
+  approvalGranted: z.literal(false),
+  draftId: z.string().uuid(),
+  draftVersionId: z.string().uuid(),
+  versionNumber: z.number().int().positive(),
+  visibility: PostVisibilitySchema,
+  characterCount: z.number().int().nonnegative(),
+  contentHash: z.string().length(64),
+  destinationAccount: PreviewResponseSchema.shape.destinationAccount,
+  validation: ContentValidationResultSchema,
+  humanApprovalUrl: z.string().url(),
+  instructions: z.string(),
+});
+export type ApprovalRequestToolOutput = z.infer<typeof ApprovalRequestToolOutputSchema>;

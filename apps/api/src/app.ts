@@ -197,7 +197,18 @@ export function createApp(options: {
   app.use(createOAuth21Router(oauth21Service, authService, config));
 
   // MCP Streamable HTTP endpoint
-  const mcpRuntime = createMcpRuntime(config, db, linkedInService, logger, startedAtMs);
+  const mcpRuntime = createMcpRuntime({
+    config,
+    db,
+    linkedInService,
+    draftService,
+    previewService,
+    approvalService,
+    publishingService,
+    audit,
+    logger,
+    startedAtMs,
+  });
   if (config.MCP_ENABLED) {
     const allowedHostnames = Array.from(new Set(config.MCP_ALLOWED_HOSTS.map(extractHostname)));
     const mcpMiddlewares = [

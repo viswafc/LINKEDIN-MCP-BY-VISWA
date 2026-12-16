@@ -1,5 +1,6 @@
 import { mcpAuthMetadataRouter } from "@modelcontextprotocol/express";
 import { Router, type Request, type Response } from "express";
+import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { AppConfig } from "../../config/env.js";
 import { requireCsrf, requireSession } from "../../middleware/requireAuth.js";
@@ -38,6 +39,15 @@ const TokenRequestSchema = z.discriminatedUnion("grant_type", [
   }),
 ]);
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 export function createOAuth21Router(
   oauth21Service: OAuth21Service,
   authService: AuthService,
@@ -45,6 +55,21 @@ export function createOAuth21Router(
 ): Router {
   const router = Router();
   const issuer = config.effectiveIssuerUrl.replace(/\/$/, "");
+  const supportedScopes = [...oauth21Service.getSupportedScopes()];
+
+  const dcrLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    max: config.NODE_ENV === "test" ? 100 : 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
+  const tokenLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    max: config.NODE_ENV === "test" ? 200 : 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
 
   router.use(
     mcpAuthMetadataRouter({
@@ -57,15 +82,15 @@ export function createOAuth21Router(
         grant_types_supported: ["authorization_code", "refresh_token"],
         code_challenge_methods_supported: ["S256"],
         token_endpoint_auth_methods_supported: ["none"],
-        scopes_supported: ["account:read", "account:manage"],
+        scopes_supported: supportedScopes,
       },
       resourceServerUrl: new URL(config.effectiveMcpResourceUrl),
-      scopesSupported: ["account:read", "account:manage"],
+      scopesSupported: supportedScopes,
       resourceName: "LINKEDIN MCP BY VISWA",
     }),
   );
 
-  router.post("/oauth/register", async (req: Request, res: Response) => {
+  router.post("/oauth/register", dcrLimiter, async (req: Request, res: Response) => {
     const parsed = RegisterClientSchema.parse(req.body);
     const registered = await oauth21Service.registerClient({
       clientName: parsed.client_name,
@@ -76,6 +101,42 @@ export function createOAuth21Router(
     });
     res.status(201).json(registered);
   });
+
+  router.get(
+    "/oauth/authorize",
+    requireSession(authService),
+    async (req: Request, res: Response) => {
+      const parsed = AuthorizeSchema.parse(req.query);
+      const scopes = parsed.scope.split(/\s+/).filter(Boolean);
+      const validated = await oauth21Service.validateAuthorizeRequest({
+        clientId: parsed.client_id,
+        redirectUri: parsed.redirect_uri,
+        resource: parsed.resource,
+        scopes,
+        codeChallengeMethod: parsed.code_challenge_method,
+      });
+
+      const csrfToken = await authService.refreshSessionCsrf(req.authSession!.sessionId);
+
+      if (req.accepts(["json", "html"]) === "json") {
+        res.status(200).json({
+          consentRequired: true,
+          clientName: validated.clientName,
+          scopes: validated.grantedScopes,
+          resource: parsed.resource,
+          csrfToken,
+        });
+        return;
+      }
+
+      res
+        .status(200)
+        .type("html")
+        .send(
+          `<!doctype html><html><head><meta charset="utf-8"><title>Authorize AI Client</title></head><body><h1>Authorize ${escapeHtml(validated.clientName)}</h1><p>Scopes: ${escapeHtml(validated.grantedScopes.join(", "))}</p><p>Resource: ${escapeHtml(parsed.resource)}</p><p>Submit an authenticated POST /oauth/authorize request with CSRF token to grant access.</p></body></html>`,
+        );
+    },
+  );
 
   router.post(
     "/oauth/authorize",
@@ -102,7 +163,7 @@ export function createOAuth21Router(
     },
   );
 
-  router.post("/oauth/token", async (req: Request, res: Response) => {
+  router.post("/oauth/token", tokenLimiter, async (req: Request, res: Response) => {
     const parsed = TokenRequestSchema.parse(req.body);
     if (parsed.grant_type === "authorization_code") {
       const tokenRes = await oauth21Service.exchangeAuthorizationCode({

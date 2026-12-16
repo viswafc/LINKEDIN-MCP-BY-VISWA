@@ -1,7 +1,7 @@
 export const APP_NAME = "LINKEDIN MCP BY VISWA";
 export const APP_TAGLINE = "Connect once. Manage through any compatible AI.";
-export const APP_VERSION = "0.3.0";
-export const CURRENT_PHASE = "Phase 3 — Real LinkedIn Publishing Engine";
+export const APP_VERSION = "0.4.0";
+export const CURRENT_PHASE = "Phase 4 — Universal MCP Server";
 export const REPOSITORY_URL = "https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA";
 export const LINKEDIN_POST_MAX_LENGTH = 3000;
 
@@ -17,6 +17,7 @@ export const INFRASTRUCTURE_CAPABILITIES = [
   "draft-versioning",
   "human-approval-gateway",
   "idempotent-publishing-engine",
+  "mcp-universal-tool-suite",
 ] as const;
 
 export const AI_CLIENT_SCOPES = [
@@ -25,13 +26,14 @@ export const AI_CLIENT_SCOPES = [
   "draft:read",
   "draft:write",
   "publish:request",
+  "publish:execute",
   "schedule:manage",
 ] as const;
 
 export const PLANNED_CAPABILITIES = [
-  { name: "Drafts, Previews & Human Approval Gate", phase: "Phase 3", status: "planned" },
-  { name: "Verified LinkedIn Text Publishing", phase: "Phase 3", status: "planned" },
-  { name: "Full Remote MCP Tool Suite", phase: "Phase 4", status: "planned" },
+  { name: "Drafts, Previews & Human Approval Gate", phase: "Phase 3", status: "implemented" },
+  { name: "Verified LinkedIn Text Publishing", phase: "Phase 3", status: "awaiting_live_check" },
+  { name: "Full Authenticated MCP Tool Suite", phase: "Phase 4", status: "implemented" },
   { name: "Persistent Scheduling & Media Uploads", phase: "Phase 6", status: "planned" },
 ] as const;
 

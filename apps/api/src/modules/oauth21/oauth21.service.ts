@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { OAuthTokenVerifier } from "@modelcontextprotocol/express";
 import { OAuthError, OAuthErrorCode, type AuthInfo } from "@modelcontextprotocol/server";
-import { AI_CLIENT_SCOPES } from "@linkedin-mcp/shared";
 import type { PrismaClient } from "@prisma/client";
 import { jwtVerify, SignJWT } from "jose";
 import type { AppConfig } from "../../config/env.js";
@@ -15,7 +14,14 @@ import type { AuditService } from "../audit/audit.service.js";
 
 const ACCESS_TOKEN_TTL_SECONDS = 900; // 15 minutes
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 3_600_000; // 30 days
-const PHASE2_ALLOWED_SCOPES = new Set<string>(["account:read", "account:manage"]);
+const ALLOWED_MCP_SCOPES = new Set<string>([
+  "account:read",
+  "account:manage",
+  "draft:read",
+  "draft:write",
+  "publish:request",
+  "publish:execute",
+]);
 
 export function createOAuth21Service(deps: {
   prisma: PrismaClient | null;
@@ -111,8 +117,10 @@ export function createOAuth21Service(deps: {
         );
       }
 
-      const scopes =
+      const jwtScopes =
         typeof payload["scope"] === "string" ? payload["scope"].split(/\s+/).filter(Boolean) : [];
+      // Intersect JWT claims with PostgreSQL grant record so a forged/stale scope claim cannot escalate privileges.
+      const scopes = jwtScopes.filter((s) => grant.scopes.includes(s));
 
       return {
         token,
@@ -132,7 +140,51 @@ export function createOAuth21Service(deps: {
     tokenVerifier,
 
     getSupportedScopes(): readonly string[] {
-      return AI_CLIENT_SCOPES;
+      return [...ALLOWED_MCP_SCOPES];
+    },
+
+    async validateAuthorizeRequest(input: {
+      clientId: string;
+      redirectUri: string;
+      resource: string;
+      scopes: string[];
+      codeChallengeMethod: string;
+    }): Promise<{ clientName: string; grantedScopes: string[] }> {
+      const db = requireDb();
+      if (input.codeChallengeMethod !== "S256") {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: "PKCE code_challenge_method must be S256",
+        });
+      }
+      if (input.resource !== config.effectiveMcpResourceUrl) {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: "Invalid OAuth resource indicator",
+        });
+      }
+      const client = await db.oAuthClient.findUnique({ where: { clientId: input.clientId } });
+      if (!client || !client.redirectUris.includes(input.redirectUri)) {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: "Unknown client_id or unregistered redirect_uri",
+        });
+      }
+      const unsupported = input.scopes.filter((s) => !ALLOWED_MCP_SCOPES.has(s));
+      const grantedScopes = Array.from(
+        new Set(input.scopes.filter((s) => ALLOWED_MCP_SCOPES.has(s))),
+      );
+      if (unsupported.length > 0 || grantedScopes.length === 0) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INSUFFICIENT_SCOPE",
+          message: "Requested OAuth scopes are missing or unsupported",
+        });
+      }
+      return { clientName: client.clientName, grantedScopes };
     },
 
     async registerClient(input: {
@@ -188,40 +240,8 @@ export function createOAuth21Service(deps: {
       correlationId?: string;
     }): Promise<{ code: string; expiresAt: string }> {
       const db = requireDb();
-      if (input.codeChallengeMethod !== "S256") {
-        throw new AppError({
-          statusCode: 400,
-          code: "VALIDATION_ERROR",
-          message: "PKCE code_challenge_method must be S256",
-        });
-      }
-
-      if (input.resource !== config.effectiveMcpResourceUrl) {
-        throw new AppError({
-          statusCode: 400,
-          code: "VALIDATION_ERROR",
-          message: "Invalid OAuth resource indicator",
-        });
-      }
-
-      const client = await db.oAuthClient.findUnique({ where: { clientId: input.clientId } });
-      if (!client || !client.redirectUris.includes(input.redirectUri)) {
-        throw new AppError({
-          statusCode: 400,
-          code: "VALIDATION_ERROR",
-          message: "Unknown client_id or unregistered redirect_uri",
-        });
-      }
-
-      const grantedScopes = input.scopes.filter((s) => PHASE2_ALLOWED_SCOPES.has(s));
-      if (grantedScopes.length === 0) {
-        throw new AppError({
-          statusCode: 400,
-          code: "INSUFFICIENT_SCOPE",
-          message:
-            "At least one supported Phase 2 scope (account:read, account:manage) is required",
-        });
-      }
+      const { grantedScopes } = await this.validateAuthorizeRequest(input);
+      const client = { clientId: input.clientId };
 
       const rawCode = generateOpaqueToken(32);
       const expiresAt = new Date(Date.now() + 5 * 60_000);
