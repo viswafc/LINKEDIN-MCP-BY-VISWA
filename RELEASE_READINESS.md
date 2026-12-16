@@ -1,8 +1,8 @@
 # Release Readiness Report — LINKEDIN MCP BY VISWA (`v1.0.0` Candidate)
 
 **Updated:** 2026-12-16  
-**Branch:** `feat/cloud-product-delivery` (branched from `main` @ `cf40e5f`)  
-**Safety State:** `LINKEDIN_LIVE_PUBLISH_ENABLED=false`; public MCP restricted to loopback locally until deployed to your public HTTPS host.
+**Branch:** `main` (`8e65e94`)  
+**Safety State:** `LINKEDIN_LIVE_PUBLISH_ENABLED=false`; public MCP is live behind OAuth 2.1 + PKCE `S256` + RFC 8707 `resource` enforcement (`https://linkedin-mcp-by-viswa-api.onrender.com/mcp`).
 
 ---
 
@@ -10,20 +10,20 @@
 
 | Objective                                     | Status                    | Evidence                                                                                                                                                                               | Remaining action                                                                                     |
 | --------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| **1. Consolidated `main` Baseline**           | **PASS**                  | PRs `#3`–`#12` merged into `main` @ `cf40e5f`; CI green                                                                                                                                | Merge `feat/cloud-product-delivery` PR into `main`                                                   |
-| **2. Free Cloud Infrastructure Config**       | **PASS**                  | `render.yaml`, `.env.production.example`, `objectStorage.ts` (S3/R2 SigV4), `MAX_*` free-tier quotas, `PRODUCTION_DEPLOYMENT_PLAN.md`                                                  | Owner provisions Oracle Cloud / Render + Neon + R2 + Resend                                          |
-| **3. Real LinkedIn Image Publishing**         | **PASS (UNIT/MOCKED)**    | `createLiveMediaProvider()` (`POST /rest/images?action=initializeUpload` + `PUT uploadUrl`), `createLinkedInPublishingProvider()` (`content.media.id`), `cloudMediaAndStorage.test.ts` | Single live image post check after owner enables `LINKEDIN_LIVE_PUBLISH_ENABLED=true`                |
-| **4. Chat-Native Media & Full MCP Toolset**   | **PASS**                  | `25` MCP tools (`get_linkedin_connect_url`, `disconnect_linkedin_account`, `ingest_media_from_chat`, `attach_media_to_draft`, + 21 existing); magic-byte + SSRF + quota tests pass     | None                                                                                                 |
-| **5. Universal Installation & Onboarding**    | **PASS**                  | `INSTALL.md`, client configs for ChatGPT, Claude, Cursor, VS Code, Gemini CLI, 1-prompt AI setup                                                                                       | Update hosted URLs in `INSTALL.md` after deploy                                                      |
-| **6. Public Cloud Deployment & `v1.0.0` Tag** | **OWNER ACTION REQUIRED** | Container runtime & non-root builds verified in CI `docker-smoke`                                                                                                                      | Owner provisions free cloud accounts, sets DNS/LinkedIn callback, deploys, and approves `v1.0.0` tag |
+| **1. Consolidated `main` Baseline**           | **PASS**                  | PRs `#3`–`#13` merged into `main`; `8e65e94` deployed live on Render                                                                                                                     | None                                                                                                 |
+| **2. Free Cloud Infrastructure Config**       | **PASS**                  | Render Free (`linkedin-mcp-by-viswa-api`) + Neon Free PG (`morning-dust-76631887`, 6 migrations applied) + Backblaze B2 (`linkedin-mcp-by-viswa-media`, private, `$0.00` caps) + Resend HTTPS API | None                                                                                                 |
+| **3. Real LinkedIn Image Publishing**         | **PASS (UNIT/MOCKED)**    | `createLiveMediaProvider()` (`POST /rest/images?action=initializeUpload` + `PUT uploadUrl`), `createLinkedInPublishingProvider()` (`content.media.id`), `cloudMediaAndStorage.test.ts` | Single live image post check after owner connects LinkedIn on live host & enables `LINKEDIN_LIVE_PUBLISH_ENABLED=true` |
+| **4. Chat-Native Media & Full MCP Toolset**   | **PASS**                  | `25` MCP tools verified live via OAuth 2.1 DCR + PKCE `S256` + `tools/list` (`25` tools) + `tools/call` (`get_system_info`) on `https://linkedin-mcp-by-viswa-api.onrender.com/mcp` | None                                                                                                 |
+| **5. Universal Installation & Onboarding**    | **PASS**                  | `INSTALL.md` and `README.md` updated with live URLs (`https://linkedin-mcp-by-viswa-api.onrender.com/mcp`)                                                                            | None                                                                                                 |
+| **6. Public Cloud Deployment & `v1.0.0` Tag** | **DEPLOYED (PRE-TAG)**    | `verify-deployed.mjs` + live acceptance (`auth`, `drafts`, `media`, `schedules`, `tenantIsolation`, `OAuth 2.1`, `MCP 25 tools`) PASS                                                  | Owner connects LinkedIn on hosted UI, approves 1 live image post, and authorizes `v1.0.0` tag        |
 
 ---
 
 ## Hosted & Capability Summary
 
-- **Hosted Application URL:** _Pending owner cloud provisioning (Oracle Cloud Always Free primary / Render Free + Neon fallback)_
-- **Hosted MCP Endpoint:** `https://<your-domain>/mcp` (`http://127.0.0.1:3000/mcp` locally)
+- **Hosted Application URL:** `https://linkedin-mcp-by-viswa-api.onrender.com`
+- **Hosted MCP Endpoint:** `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`
 - **Verified AI-Client Compatibility:** ChatGPT (OAuth 2.1 + CIMD + DCR), Claude (`claude.ai` HTTPS / Claude Code), Cursor, VS Code, Gemini CLI, generic Streamable HTTP MCP clients.
 - **Publishing & Scheduling:** Live personal text publishing verified (Milestone 3.12, `urn:li:share:7538906752449277952`); official LinkedIn Image API (`initializeUpload` + binary `PUT` + `POST /rest/posts` `content.media.id`) implemented and unit/integration verified; persistent PostgreSQL scheduling with execution leases & crash recovery verified.
-- **Free-Tier Architecture & Limits:** `$0/mo` via Oracle Cloud Always Free (2 OCPU / 12 GB RAM) or Render Free Web (`render.yaml`, 15m idle sleep) + Neon Free PG (`1 GB`, `100` CU-hrs/mo) + Cloudflare R2 (`10 GB`, zero egress) + Resend (`3,000` emails/mo).
-- **Security Findings:** Asymmetric `RS256`/`ES256` JWKS + `pg_advisory_xact_lock`, PKCE `S256`, RFC 8707 `resource`, RFC 7009 `/oauth/revoke`, SSRF-hardened CIMD & chat media ingestion, magic-byte validation, SHA-256 server-enforced human approval.
+- **Free-Tier Architecture & Limits:** `$0/mo` via Render Free Web (`750` hrs/mo, 15m idle sleep) + Neon Free PG (`1 GB`, `100` CU-hrs/mo) + Backblaze B2 (`10 GB` storage, `1 GB/day` download, `2,500` Class B & `2,500` Class C tx/day, `$0.00` caps) + Resend (`3,000` emails/mo over HTTPS API; `onboarding@resend.dev` sandbox restricts sends to `viswafc29@gmail.com` until a custom domain is verified).
+- **Security Findings:** Asymmetric `RS256` JWKS (`1` active key in Neon) + `pg_advisory_xact_lock`, PKCE `S256`, RFC 8707 `resource`, RFC 7009 `/oauth/revoke`, SSRF-hardened CIMD & chat media ingestion, magic-byte validation, SHA-256 server-enforced human approval.

@@ -8,27 +8,27 @@ This project supports **zero-local-install hosted MCP connections** (once deploy
 
 ## Option 1 — Connect from Any Compatible AI Client (No Local Node/Postgres Needed)
 
-Once the server is deployed at `https://your-domain.example.com`:
+Live Hosted Server: `https://linkedin-mcp-by-viswa-api.onrender.com`
 
-1. **MCP Endpoint:** `https://your-domain.example.com/mcp` (Streamable HTTP + OAuth 2.1 + PKCE `S256` + RFC 9728 / RFC 8414 + DCR + CIMD).
+1. **MCP Endpoint:** `https://linkedin-mcp-by-viswa-api.onrender.com/mcp` (Streamable HTTP + OAuth 2.1 + PKCE `S256` + RFC 9728 / RFC 8414 + DCR + CIMD).
 2. **First-Time Onboarding:**
-   - Add the MCP URL in your AI client.
+   - Add `https://linkedin-mcp-by-viswa-api.onrender.com/mcp` in your AI client.
    - Complete OAuth login/consent in your browser.
-   - Connect your LinkedIn account once on `/account` (or ask your AI to run `get_linkedin_connect_url`).
+   - Connect your LinkedIn account once on `https://linkedin-mcp-by-viswa-api.onrender.com/account` (or ask your AI to run `get_linkedin_connect_url`).
    - Return to your AI chat to create drafts, ingest/attach images (`ingest_media_from_chat`), preview, request SHA-256 human approval, schedule, and publish.
 
 ### Client-Specific Setup
 
-- **ChatGPT (Custom MCP Connector):** Requires public HTTPS (`https://.../mcp`). Supports OAuth 2.1 with CIMD (`client_id_metadata_document_supported: true`) and DCR fallback (`/oauth/register`).
+- **ChatGPT (Custom MCP Connector):** Add `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`. Supports OAuth 2.1 with CIMD (`client_id_metadata_document_supported: true`) and DCR fallback (`/oauth/register`).
 - **Claude (`claude.ai` Custom Connector / Claude Desktop / Claude Code):**
-  - Web custom connector requires public HTTPS (`https://.../mcp`).
-  - Claude Code / local stdio-free HTTP: `claude mcp add --transport http linkedin-mcp http://127.0.0.1:3000/mcp`
+  - Web custom connector: `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`
+  - Claude Code: `claude mcp add --transport http linkedin-mcp https://linkedin-mcp-by-viswa-api.onrender.com/mcp`
 - **Cursor (`.cursor/mcp.json`):**
   ```json
   {
     "mcpServers": {
       "linkedin-mcp-by-viswa": {
-        "url": "http://127.0.0.1:3000/mcp"
+        "url": "https://linkedin-mcp-by-viswa-api.onrender.com/mcp"
       }
     }
   }
@@ -39,7 +39,7 @@ Once the server is deployed at `https://your-domain.example.com`:
     "servers": {
       "linkedin-mcp-by-viswa": {
         "type": "http",
-        "url": "http://127.0.0.1:3000/mcp"
+        "url": "https://linkedin-mcp-by-viswa-api.onrender.com/mcp"
       }
     }
   }

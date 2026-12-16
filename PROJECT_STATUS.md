@@ -1,8 +1,9 @@
 # PROJECT STATUS — LINKEDIN MCP BY VISWA
 
 **Updated:** 2026-12-16  
-**Active Branch:** `feat/cloud-product-delivery` (branched from `main` @ `cf40e5f`)  
-**Safety State:** `LINKEDIN_LIVE_PUBLISH_ENABLED=false` (plus `NODE_ENV=test` block). Zero real LinkedIn posts published, scheduled, or media uploaded.
+**Active Branch:** `main` (`8e65e94`, PRs `#3`–`#13` merged)  
+**Hosted URL / MCP Endpoint:** `https://linkedin-mcp-by-viswa-api.onrender.com` / `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`  
+**Safety State:** `LINKEDIN_LIVE_PUBLISH_ENABLED=false` (live publishing remains disabled until owner approves the 1 live image post test).
 
 | Phase     | Objective                                                           | Status           | Evidence                                                                                                                                                   | Remaining action                                                                                  |
 | --------- | ------------------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |

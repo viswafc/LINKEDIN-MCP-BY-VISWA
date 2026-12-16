@@ -1,22 +1,26 @@
 # HANDOVER — LINKEDIN MCP BY VISWA
 
-**Last Updated:** 2026-12-16T22:15:00+05:30  
-**Current Milestone:** Direct Cloud Deployment & Live Product Acceptance  
-**Current Objective:** Configure Neon production DB (`morning-dust-76631887`), deploy free cloud compute (Oracle Cloud / Render), R2, and Resend, and run live acceptance  
-**Current Branch / Base Branch:** `main` (PR #13 merged)  
-**Latest Local / Remote Commit:** Syncing `main` after PR #13 merge  
-**Working Tree Status:** Clean on `main` (updating `HANDOVER.md`)
+**Last Updated:** 2026-12-16T23:55:00+05:30  
+**Current Milestone:** Live Cloud Deployment Verified (`LINKEDIN_LIVE_PUBLISH_ENABLED=false`)  
+**Current Objective:** Await owner LinkedIn connection on `https://linkedin-mcp-by-viswa-api.onrender.com` and explicit approval for 1 live image publication before tagging `v1.0.0`  
+**Current Branch / Base Branch:** `main` (PRs #3–#13 merged)  
+**Latest Local / Remote Commit:** `8e65e94` (`fix(auth): use Resend HTTPS API when smtp.resend.com is configured and guard register email failures`)  
+**Working Tree Status:** Updating final docs (`HANDOVER.md`, `RELEASE_READINESS.md`, `PROJECT_STATUS.md`, `INSTALL.md`, `README.md`)
 
 ---
 
 ## Implementation State
 
 - **Completed Implementation:**
-  - Phases 0–8 merged on `main` (`697d818`), Milestone 3.12 live text post verified (`urn:li:share:7538906752449277952`), `LINKEDIN_LIVE_PUBLISH_ENABLED=false`.
-  - PR #9 (`46cc293`): Asymmetric `RS256`/`ES256` OAuth 2.1 AS, encrypted `OAuthSigningKey` PostgreSQL store (`20261216140000_production_oauth_signing_keys`), `/.well-known/jwks.json`, key rotation, RFC 7009 `/oauth/revoke`, strict redirect URI & production fail-closed checks.
-  - PR #10 (`693b421`): `activeKeyPromise` cold-start lock, HTML browser consent form + `302` callback redirect, `nodemailer` SMTP + webhook retry/timeout adapter, `.env.production.example`, `scripts/deploy-preflight.mjs`, `PRODUCTION_DEPLOYMENT_PLAN.md`.
-- **Implementation In Progress:** None (PR #11 ready for owner review).
-- **Pending Implementation:** Owner review and sequential merge of stacked PRs `#9 → #10 → #11 → main`.
+  - Phases 0–8 + PRs #9–#13 merged on `main`, Milestone 3.12 live text post verified (`urn:li:share:7538906752449277952`), `LINKEDIN_LIVE_PUBLISH_ENABLED=false`.
+  - Render Free (`https://linkedin-mcp-by-viswa-api.onrender.com`) deployed & live (`dep-dchd5d7b9u1s7380rsmg` + `8e65e94` Resend HTTPS API fix).
+  - Neon PostgreSQL (`morning-dust-76631887`, `production` branch `br-little-frost-biwiho1b`, DB `linkedin_mcp`): all 6 Prisma migrations applied + `linkedin_mcp_app` least-privilege grants verified.
+  - Backblaze B2 private bucket `linkedin-mcp-by-viswa-media` (`eu-central-003`, SSE-B2, `$0.00` free caps) configured.
+  - LinkedIn Developer App (`265243113`) callback `https://linkedin-mcp-by-viswa-api.onrender.com/api/v1/linkedin/oauth/callback` registered.
+  - Consolidated live acceptance (`verify-deployed.mjs` + `verify-live-acceptance.mjs`) PASSED: `/health/live`, `/health/ready`, `/.well-known/*`, `/.well-known/jwks.json` (`1` RS256 key), `/` UI, registration/login/CSRF, drafts/media/schedules/publications endpoints, tenant isolation, OAuth 2.1 DCR + PKCE `S256` + consent + RS256 token + MCP `tools/list` (`25` tools) + `tools/call` (`get_system_info`), and disposable user cleanup.
+- **Implementation In Progress:** None.
+- **Pending Implementation:**
+  - Owner registers/signs in on `https://linkedin-mcp-by-viswa-api.onrender.com`, connects LinkedIn OAuth, tests Backblaze B2 media upload + 1 live image post (only after explicitly enabling `LINKEDIN_LIVE_PUBLISH_ENABLED=true`), and tags `v1.0.0`.
 
 ---
 

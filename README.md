@@ -5,7 +5,9 @@
 An independent, chat-first, self-hostable Model Context Protocol (MCP) integration for authorized LinkedIn operations.
 
 **Author:** VISWA AG  
-**Status:** Phases 0–2 (`main`) COMPLETE with Gate C live LinkedIn OAuth verified; Phases 3–8 IMPLEMENTED & VERIFIED LOCALLY (mocked LinkedIn publishing/scheduling/media; Milestone 3.12 live publish test & stacked PR merges awaiting owner approval). See [PROJECT_STATUS.md](PROJECT_STATUS.md).
+**Live App:** `https://linkedin-mcp-by-viswa-api.onrender.com`  
+**Public MCP Endpoint:** `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`  
+**Status:** Phases 0–8 merged into `main`, deployed on Render Free + Neon PostgreSQL + Backblaze B2 + Resend (`LINKEDIN_LIVE_PUBLISH_ENABLED=false` pending owner approval of 1 live image post before `v1.0.0` tag). See [PROJECT_STATUS.md](PROJECT_STATUS.md), [INSTALL.md](INSTALL.md), and [RELEASE_READINESS.md](RELEASE_READINESS.md).
 
 ## Vision and objectives
 
