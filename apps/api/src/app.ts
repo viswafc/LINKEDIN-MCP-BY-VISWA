@@ -299,8 +299,9 @@ export function createApp(options: {
     const indexHtmlPath = path.join(webDistDir, "index.html");
     if (fs.existsSync(indexHtmlPath)) {
       app.use(express.static(webDistDir, { index: false }));
-      app.get("*", (req, res, next) => {
+      app.use((req, res, next) => {
         if (
+          (req.method !== "GET" && req.method !== "HEAD") ||
           req.path.startsWith("/api/") ||
           req.path.startsWith("/health/") ||
           req.path.startsWith("/oauth/") ||
