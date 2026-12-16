@@ -7,8 +7,8 @@
 - **Project:** LINKEDIN MCP BY VISWA — _"Connect once. Manage through any compatible AI."_
 - **Owner:** VISWA AG (`viswafc`) | **License:** MIT (`LICENSE`)
 - **Repo:** `https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA.git`
-- **Current Branch:** `feat/production-infrastructure-readiness` (stacked on PR #9 `feat/production-authorization-upgrade`)
-- **Current Milestone:** **Production Infrastructure & Deployment Readiness Implemented** (OAuth concurrency + browser consent, SMTP/webhook email retries, `PRODUCTION_DEPLOYMENT_PLAN.md`, `.env.production.example`, `deploy-preflight.mjs`)
+- **Current Branch:** `feat/workflow-optimization-and-ci` (stacked on PR #10 ← PR #9 ← `main` @ `697d818`)
+- **Current Milestone:** **Session Continuity, Workflow Optimization & CI Docker Smoke Ready** (`HANDOVER.md`, `DEVELOPMENT_PERFORMANCE.md`, `npm run verify:milestone`, CI `docker-smoke`, PG advisory lock for OAuth keys)
 
 ## 2. Live Environment & Verified Baseline
 
@@ -35,7 +35,7 @@
 
 ## 5. Key Commands
 
-- **Diagnostics:** `npm run doctor` | **Check:** `npm run check` | **Coverage (90/85%):** `npm run test:coverage` | **E2E:** `npm run test:e2e` | **Audit:** `npm audit` | **Preflight:** `node scripts/deploy-preflight.mjs`
+- **Diagnostics:** `npm run doctor` | **Quick Check:** `npm run check` | **Full Milestone Gate:** `npm run verify:milestone` | **Preflight:** `node scripts/deploy-preflight.mjs`
 
 ## 6. Permanent Development Workflow
 

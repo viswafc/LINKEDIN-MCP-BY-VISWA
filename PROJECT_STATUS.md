@@ -1,7 +1,7 @@
 # PROJECT STATUS — LINKEDIN MCP BY VISWA
 
 **Updated:** 2026-12-16  
-**Active Branch:** `feat/production-infrastructure-readiness` (stacked on PR #9 `feat/production-authorization-upgrade`)  
+**Active Branch:** `feat/workflow-optimization-and-ci` (stacked on PR #10 ← PR #9 ← `main` @ `697d818`)  
 **Safety State:** `LINKEDIN_LIVE_PUBLISH_ENABLED=false` (plus `NODE_ENV=test` block). Zero real LinkedIn posts published, scheduled, or media uploaded.
 
 | Phase     | Objective                                                            | Status              | Evidence                                                                                                                                                  | Remaining action                                                                                  |
@@ -16,8 +16,8 @@
 
 ## Verification Snapshot
 
-- **Automated Checks (`npm run check`, `npm run test:coverage`, `npm run test:e2e`):** `23` Vitest files / `92` tests (`96.02%` statements, `85.18%` branches), Playwright + `@axe-core/playwright` browser E2E (`2` specs), `npm audit` (`0` vulnerabilities).
-- **Open Pull Requests:** `feat/production-authorization-upgrade` → `main` (PRs `#3`–`#8` merged into `main` @ `697d818`).
+- **Automated Checks (`npm run verify:milestone`):** `24` Vitest files / `97` tests (`95.73%` statements, `85.36%` branches), Playwright + `@axe-core/playwright` browser E2E (`2` specs), `npm audit` (`0` vulnerabilities).
+- **Open Pull Requests:** Stacked `main` ← PR #9 (`feat/production-authorization-upgrade`) ← PR #10 (`feat/production-infrastructure-readiness`) ← PR #11 (`feat/workflow-optimization-and-ci`).
 - **Security Findings:** Asymmetric `RS256`/`ES256` OAuth 2.1 AS + JWKS rotation implemented; public MCP remains restricted to loopback; AI clients cannot self-approve posts; `npm audit` `0 vulnerabilities`.
 - **Remaining Owner Approvals:** Review & merge `feat/production-authorization-upgrade` PR into `main`; future Docker runtime check, production email provider, public HTTPS deployment & `v1.0.0` release.
 - **Exact Next Task:** Review and merge the `feat/production-authorization-upgrade` PR into `main`.

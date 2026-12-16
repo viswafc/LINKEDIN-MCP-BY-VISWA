@@ -168,22 +168,44 @@ export function createOAuth21Service(deps: {
 
         const generated = await generateEncryptedSigningKey(config.OAUTH_SIGNING_ALG);
         const now = new Date();
-        const created = await db.oAuthSigningKey.create({
-          data: {
-            kid: generated.kid,
-            algorithm: generated.alg,
-            publicJwk: generated.publicJwk as unknown as Prisma.InputJsonValue,
-            encryptedPrivateKey: generated.encryptedPrivateKey,
-            keyVersion: config.CREDENTIAL_ENCRYPTION_KEY_VERSION,
-            status: "ACTIVE",
-            activatedAt: now,
-          },
+        // Coordinate multi-instance cold-start key creation via PostgreSQL transaction advisory lock.
+        const lockedEntry = await db.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(8421001)`;
+          const raceWinner = await tx.oAuthSigningKey.findFirst({
+            where: { status: "ACTIVE", algorithm: config.OAUTH_SIGNING_ALG },
+            orderBy: { createdAt: "desc" },
+          });
+          if (raceWinner) {
+            const decrypted = vault.decrypt(
+              deserializeEncryptedPayload(raceWinner.encryptedPrivateKey),
+              `oauth_signing_key:${raceWinner.kid}`,
+            );
+            const parsedJwk = JSON.parse(decrypted) as JWK;
+            const privateKey = await importJWK(parsedJwk, raceWinner.algorithm);
+            return {
+              kid: raceWinner.kid,
+              alg: raceWinner.algorithm as "RS256" | "ES256",
+              privateKey,
+            };
+          }
+          const created = await tx.oAuthSigningKey.create({
+            data: {
+              kid: generated.kid,
+              algorithm: generated.alg,
+              publicJwk: generated.publicJwk as unknown as Prisma.InputJsonValue,
+              encryptedPrivateKey: generated.encryptedPrivateKey,
+              keyVersion: config.CREDENTIAL_ENCRYPTION_KEY_VERSION,
+              status: "ACTIVE",
+              activatedAt: now,
+            },
+          });
+          return {
+            kid: created.kid,
+            alg: generated.alg,
+            privateKey: generated.privateKey,
+          };
         });
-        cachedActiveKey = {
-          kid: created.kid,
-          alg: generated.alg,
-          privateKey: generated.privateKey,
-        };
+        cachedActiveKey = lockedEntry;
         return cachedActiveKey;
       } finally {
         activeKeyPromise = null;
