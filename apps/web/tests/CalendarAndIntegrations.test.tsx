@@ -79,7 +79,7 @@ describe("Phase 5/6 Integrations, Calendar, Account Deletion & Theme UI", () => 
     );
 
     render(<App />);
-    const toggle = screen.getByRole("button", { name: /Toggle color theme/i });
+    const toggle = screen.getByRole("button", { name: /Dark Mode|Light Mode/i });
     expect(toggle).toHaveTextContent("Dark Mode");
     fireEvent.click(toggle);
     expect(document.documentElement.classList.contains("dark")).toBe(true);

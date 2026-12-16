@@ -5,7 +5,7 @@
 An independent, chat-first, self-hostable Model Context Protocol (MCP) integration for authorized LinkedIn operations.
 
 **Author:** VISWA AG  
-**Status:** Phase 2 & Gate C — Authentication, LinkedIn OAuth (`openid`, `profile`, `email`, `w_member_social` verified live) & Credential Management complete on `main`; ready for Phase 3 upon owner authorization.
+**Status:** Phases 0–2 (`main`) COMPLETE with Gate C live LinkedIn OAuth verified; Phases 3–8 IMPLEMENTED & VERIFIED LOCALLY (mocked LinkedIn publishing/scheduling/media; Milestone 3.12 live publish test & stacked PR merges awaiting owner approval). See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Vision and objectives
 
@@ -108,12 +108,12 @@ TypeScript, Node.js, Express, official MCP TypeScript SDK, Streamable HTTP, REST
 - [x] Phase 0: Verify official LinkedIn API permissions, real publishing feasibility, MCP client eligibility and costs.
 - [x] Phase 1: Establish repository, architecture, TypeScript foundation and database schema/migrations.
 - [x] Phase 2: Implement user authentication, LinkedIn OAuth, encrypted token storage and live Gate C verification.
-- [ ] Phase 3: Implement drafts, previews, approvals and verified text publishing (implementation complete; live single-post verification pending owner approval).
-- [ ] Phase 4: Implement authenticated remote MCP server and tool discovery.
-- [ ] Phase 5: Test cross-platform integrations and REST fallback.
-- [ ] Phase 6: Add media, persistent scheduling, calendar and permitted analytics.
-- [ ] Phase 7: Harden multi-user security, CI/CD, observability and deployment.
-- [ ] Phase 8: Prepare public distribution, onboarding and open-source release.
+- [ ] Phase 3: Implement drafts, previews, approvals and verified text publishing (local implementation & mocked tests complete; live Milestone 3.12 test pending owner approval).
+- [x] Phase 4: Implement authenticated MCP server (`21` tools) and OAuth 2.1 authorization hardening (local-only until HTTPS deploy).
+- [x] Phase 5: Implement cross-platform integration catalog, config generator and OpenAPI 3.1 fallback.
+- [ ] Phase 6: Implement persistent scheduling with leases, calendar/media frontend and mocked media pipeline (live external media/schedule execution disabled).
+- [ ] Phase 7: Harden multi-user security, Dockerfiles, Nginx TLS templates, observability and data deletion (Docker container runtime NOT RUN locally).
+- [ ] Phase 8: Prepare public distribution, setup/doctor scripts, templates and documentation (not published or released).
 
 ## Proposed repository structure
 
@@ -146,10 +146,10 @@ Phase 1 provides a local TypeScript npm workspace monorepo (`apps/api`, `apps/we
 Prerequisites: Node.js `>=22.0.0`, npm `>=10.0.0`, and PostgreSQL 16+ (or Docker Desktop).
 
 ```bash
-cp .env.example .env
 npm ci
-npm run db:generate
-npm run db:migrate
+npm run setup
+npm run db:migrate:deploy
+npm run doctor
 npm run dev
 ```
 
@@ -157,9 +157,10 @@ Run quality checks across all workspaces:
 
 ```bash
 npm run check
+npm run test:coverage
 ```
 
-See [docs/phase-1/04_LOCAL_SETUP_GUIDE.md](docs/phase-1/04_LOCAL_SETUP_GUIDE.md) for Docker and non-Docker setup instructions. Never commit `.env` or credentials.
+See [docs/phase-8/INSTALLATION_AND_TROUBLESHOOTING.md](docs/phase-8/INSTALLATION_AND_TROUBLESHOOTING.md) and [docs/phase-1/04_LOCAL_SETUP_GUIDE.md](docs/phase-1/04_LOCAL_SETUP_GUIDE.md) for Windows, macOS, Linux, and Docker instructions. Never commit `.env` or credentials.
 
 ## Contribution and licensing
 

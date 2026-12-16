@@ -33,6 +33,11 @@ const COMMON_TIMEZONES = [
   "Europe/Berlin",
 ];
 
+function toLocalDateTimeInput(date: Date): string {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
 function scheduleStatusTone(
   status: ScheduledPublicationSummaryDto["status"],
 ): "success" | "warning" | "neutral" {
@@ -62,10 +67,9 @@ export function CalendarAndMediaPage({ csrfToken }: CalendarAndMediaPageProps) {
 
   const [calendarView, setCalendarView] = useState<"week" | "month">("week");
   const [selectedDraftId, setSelectedDraftId] = useState("");
-  const [scheduledLocalDate, setScheduledLocalDate] = useState(() => {
-    const future = new Date(Date.now() + 2 * 60 * 60_000);
-    return future.toISOString().slice(0, 16);
-  });
+  const [scheduledLocalDate, setScheduledLocalDate] = useState(() =>
+    toLocalDateTimeInput(new Date(Date.now() + 2 * 60 * 60_000)),
+  );
   const [timezone, setTimezone] = useState<string>(() => {
     try {
       return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -401,7 +405,9 @@ export function CalendarAndMediaPage({ csrfToken }: CalendarAndMediaPageProps) {
                         type="button"
                         onClick={() => {
                           setRescheduleTarget(item);
-                          setRescheduleLocalDate(item.scheduledForUtc.slice(0, 16));
+                          setRescheduleLocalDate(
+                            toLocalDateTimeInput(new Date(item.scheduledForUtc)),
+                          );
                           setRescheduleTz(item.timezone);
                         }}
                         className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-blue-600 dark:border-slate-700 dark:text-slate-200"

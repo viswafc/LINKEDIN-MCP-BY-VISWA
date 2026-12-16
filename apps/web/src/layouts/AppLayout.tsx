@@ -72,7 +72,8 @@ export function AppLayout({ children }: AppLayoutProps) {
             <button
               type="button"
               onClick={() => setDark((prev) => !prev)}
-              aria-label="Toggle color theme"
+              aria-pressed={dark}
+              title="Toggle color theme"
               className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-blue-600 hover:text-blue-700 dark:border-slate-700 dark:text-slate-200 dark:hover:border-blue-400"
             >
               {dark ? "Light Mode" : "Dark Mode"}
