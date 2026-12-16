@@ -1,9 +1,13 @@
+import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import type { MediaAssetSummaryDto, MediaType } from "@linkedin-mcp/shared";
 import type { MediaAsset, PrismaClient } from "@prisma/client";
 import type { AppConfig } from "../../config/env.js";
 import { AppError } from "../../core/errors.js";
+import type { CredentialVault } from "../../security/credentialVault.js";
 import type { AuditService } from "../audit/audit.service.js";
 import { toPersonAuthorUrn } from "../publishing/canonicalIntent.js";
+import type { ObjectStorageAdapter } from "./objectStorage.js";
 
 const MEDIA_RULES: Record<
   MediaType,
@@ -33,18 +37,163 @@ export interface LinkedInMediaProvider {
     ownerUrn: string;
     mediaType: MediaType;
     fileSizeBytes: number;
+    accessToken?: string;
+    apiVersion?: string;
+    timeoutMs?: number;
   }): Promise<{ uploadUrl: string; assetUrn: string }>;
+  uploadBinary?(input: {
+    uploadUrl: string;
+    accessToken: string;
+    contentType: string;
+    bytes: Uint8Array;
+    timeoutMs: number;
+  }): Promise<void>;
 }
 
-export function createLiveMediaProvider(): LinkedInMediaProvider {
+function isPrivateHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (
+    lower === "localhost" ||
+    lower.endsWith(".localhost") ||
+    lower.endsWith(".local") ||
+    lower.endsWith(".internal")
+  ) {
+    return true;
+  }
+  const bare = lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
+  const ipType = isIP(bare);
+  if (ipType === 4) {
+    const [a = 0, b = 0] = bare.split(".").map(Number);
+    return (
+      a === 127 ||
+      a === 10 ||
+      a === 0 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    );
+  }
+  if (ipType === 6) {
+    return (
+      bare === "::1" ||
+      bare === "::" ||
+      bare.startsWith("fe80:") ||
+      bare.startsWith("fc") ||
+      bare.startsWith("fd")
+    );
+  }
+  return false;
+}
+
+function verifyMagicBytes(mimeType: string, bytes: Uint8Array): boolean {
+  if (bytes.length < 4) return false;
+  const mime = mimeType.toLowerCase();
+  if (mime === "image/png") {
+    return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  }
+  if (mime === "image/jpeg") {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mime === "image/gif") {
+    return bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38;
+  }
+  if (mime === "application/pdf") {
+    return bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+  }
+  return true;
+}
+
+export function createLiveMediaProvider(fetchImpl: typeof fetch = fetch): LinkedInMediaProvider {
   return {
     isLiveHttpProvider: true,
-    async initializeUpload() {
-      throw new AppError({
-        statusCode: 501,
-        code: "CAPABILITY_UNAVAILABLE",
-        message: "Live LinkedIn media upload requires separate owner authorization",
+
+    async initializeUpload(input) {
+      if (!input.accessToken || !input.apiVersion) {
+        throw new AppError({
+          statusCode: 500,
+          code: "INTERNAL_ERROR",
+          message:
+            "LinkedIn access token and API version are required for live media initialization",
+        });
+      }
+      const response = await fetchImpl(input.endpoint, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          Authorization: `Bearer ${input.accessToken}`,
+          "LinkedIn-Version": input.apiVersion,
+          "X-Restli-Protocol-Version": "2.0.0",
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          initializeUploadRequest: {
+            owner: input.ownerUrn,
+            ...(input.mediaType === "VIDEO" ? { fileSizeBytes: input.fileSizeBytes } : {}),
+          },
+        }),
+        signal: AbortSignal.timeout(input.timeoutMs ?? 15_000),
       });
+
+      if (!response.ok) {
+        throw new AppError({
+          statusCode: response.status === 401 ? 401 : 502,
+          code: response.status === 401 ? "TOKEN_EXPIRED" : "INTERNAL_ERROR",
+          message: `LinkedIn media initializeUpload failed with HTTP ${response.status}`,
+        });
+      }
+
+      const json = (await response.json()) as {
+        value?: { uploadUrl?: string; image?: string; video?: string; document?: string };
+      };
+      const uploadUrl = json.value?.uploadUrl;
+      const assetUrn = json.value?.image ?? json.value?.video ?? json.value?.document;
+      if (!uploadUrl || !assetUrn) {
+        throw new AppError({
+          statusCode: 502,
+          code: "INTERNAL_ERROR",
+          message: "LinkedIn initializeUpload response missing uploadUrl or asset URN",
+        });
+      }
+      return { uploadUrl, assetUrn };
+    },
+
+    async uploadBinary(input) {
+      let parsed: URL;
+      try {
+        parsed = new URL(input.uploadUrl);
+      } catch {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: "Invalid LinkedIn media upload URL",
+        });
+      }
+      if (parsed.protocol !== "https:" || isPrivateHost(parsed.hostname)) {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: "Refusing unsafe LinkedIn upload URL",
+        });
+      }
+
+      const response = await fetchImpl(parsed.toString(), {
+        method: "PUT",
+        redirect: "manual",
+        headers: {
+          Authorization: `Bearer ${input.accessToken}`,
+          "Content-Type": input.contentType,
+        },
+        body: Buffer.from(input.bytes),
+        signal: AbortSignal.timeout(input.timeoutMs),
+      });
+      if (!response.ok) {
+        throw new AppError({
+          statusCode: 502,
+          code: "INTERNAL_ERROR",
+          message: `LinkedIn binary media upload failed with HTTP ${response.status}`,
+        });
+      }
     },
   };
 }
@@ -83,9 +232,66 @@ export function createMediaService(deps: {
   prisma: PrismaClient | null;
   config: AppConfig;
   mediaProvider: LinkedInMediaProvider;
+  vault?: CredentialVault;
+  objectStorage?: ObjectStorageAdapter;
+  fetchImpl?: typeof fetch;
   audit: AuditService;
 }) {
-  const { prisma, config, mediaProvider, audit } = deps;
+  const { prisma, config, mediaProvider, vault, objectStorage, fetchImpl = fetch, audit } = deps;
+
+  async function enforceUserMediaQuota(db: PrismaClient, userId: string, incomingBytes: number) {
+    const existing = await db.mediaAsset.findMany({
+      where: { ownerUserId: userId },
+      select: { fileSizeBytes: true },
+    });
+    if (existing.length >= config.MAX_MEDIA_ASSETS_PER_USER) {
+      throw new AppError({
+        statusCode: 429,
+        code: "RATE_LIMITED",
+        message: `Media asset quota reached (${config.MAX_MEDIA_ASSETS_PER_USER} assets max per user)`,
+      });
+    }
+    const usedBytes = existing.reduce((sum, item) => sum + item.fileSizeBytes, 0);
+    if (usedBytes + incomingBytes > config.MAX_MEDIA_STORAGE_BYTES_PER_USER) {
+      throw new AppError({
+        statusCode: 429,
+        code: "RATE_LIMITED",
+        message: `Media storage quota exceeded (${config.MAX_MEDIA_STORAGE_BYTES_PER_USER} bytes max per user)`,
+      });
+    }
+  }
+
+  function decryptAccountToken(
+    userId: string,
+    account: {
+      id: string;
+      credential: {
+        accessTokenCiphertext: Uint8Array;
+        accessTokenIv: Uint8Array;
+        accessTokenTag: Uint8Array;
+        keyVersion: number;
+      } | null;
+    },
+  ): string | undefined {
+    if (!mediaProvider.isLiveHttpProvider) return undefined;
+    if (!vault || !account.credential) {
+      throw new AppError({
+        statusCode: 409,
+        code: "INVALID_STATE",
+        message: "LinkedIn credential is unavailable for live media upload",
+      });
+    }
+    const aad = `${userId}:${account.id}:${account.credential.keyVersion}`;
+    return vault.decrypt(
+      {
+        ciphertext: Buffer.from(account.credential.accessTokenCiphertext),
+        iv: Buffer.from(account.credential.accessTokenIv),
+        tag: Buffer.from(account.credential.accessTokenTag),
+        keyVersion: account.credential.keyVersion,
+      },
+      aad,
+    );
+  }
 
   function requireDb(): PrismaClient {
     if (!prisma) {
@@ -138,6 +344,7 @@ export function createMediaService(deps: {
 
       const account = await db.linkedAccount.findFirst({
         where: { id: input.linkedAccountId, userId: input.userId },
+        include: { credential: true },
       });
       if (!account) {
         throw new AppError({
@@ -154,11 +361,17 @@ export function createMediaService(deps: {
         });
       }
 
+      await enforceUserMediaQuota(db, input.userId, input.fileSizeBytes);
+      const accessToken = decryptAccountToken(input.userId, account);
+
       const initRes = await mediaProvider.initializeUpload({
         endpoint: rule.endpoint,
         ownerUrn: toPersonAuthorUrn(account.providerSubject),
         mediaType: input.mediaType,
         fileSizeBytes: input.fileSizeBytes,
+        ...(accessToken ? { accessToken } : {}),
+        apiVersion: config.LINKEDIN_API_VERSION,
+        timeoutMs: config.LINKEDIN_PUBLISH_TIMEOUT_MS,
       });
 
       const created = await db.mediaAsset.create({
@@ -231,6 +444,186 @@ export function createMediaService(deps: {
           providerAssetUrn: updated.providerAssetUrn!,
           fileName: updated.fileName,
         }),
+      };
+    },
+
+    async ingestFromChat(input: {
+      userId: string;
+      linkedAccountId: string;
+      mediaType: MediaType;
+      fileName: string;
+      mimeType: string;
+      base64Data?: string;
+      sourceUrl?: string;
+      correlationId?: string;
+    }): Promise<{
+      asset: MediaAssetSummaryDto;
+      postContent: ReturnType<typeof buildPostMediaAttachment>;
+      storedObjectKey: string | null;
+    }> {
+      const db = requireDb();
+      const rule = MEDIA_RULES[input.mediaType];
+      const mime = input.mimeType.toLowerCase();
+      if (!rule.allowedMimes.includes(mime)) {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: `Unsupported MIME type ${input.mimeType} for ${input.mediaType}`,
+        });
+      }
+
+      let bytes: Uint8Array;
+      if (input.base64Data) {
+        const cleaned = input.base64Data.replace(/^data:[^;]+;base64,/i, "");
+        bytes = Buffer.from(cleaned, "base64");
+      } else if (input.sourceUrl) {
+        let parsedUrl: URL;
+        try {
+          parsedUrl = new URL(input.sourceUrl);
+        } catch {
+          throw new AppError({
+            statusCode: 400,
+            code: "VALIDATION_ERROR",
+            message: "Invalid sourceUrl format",
+          });
+        }
+        if (parsedUrl.protocol !== "https:" || isPrivateHost(parsedUrl.hostname)) {
+          throw new AppError({
+            statusCode: 400,
+            code: "VALIDATION_ERROR",
+            message: "sourceUrl must be a public HTTPS URL",
+          });
+        }
+        const fetched = await fetchImpl(parsedUrl.toString(), {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(config.LINKEDIN_PUBLISH_TIMEOUT_MS),
+        });
+        if (!fetched.ok) {
+          throw new AppError({
+            statusCode: 400,
+            code: "VALIDATION_ERROR",
+            message: `Failed to fetch media from sourceUrl (HTTP ${fetched.status})`,
+          });
+        }
+        bytes = new Uint8Array(await fetched.arrayBuffer());
+      } else {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: "Either base64Data or sourceUrl must be provided",
+        });
+      }
+
+      if (bytes.byteLength === 0 || bytes.byteLength > rule.maxBytes) {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: `Media payload size (${bytes.byteLength} bytes) is outside allowed bounds (1..${rule.maxBytes})`,
+        });
+      }
+      if (!verifyMagicBytes(mime, bytes)) {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: `File magic bytes do not match declared MIME type ${mime}`,
+        });
+      }
+
+      if (
+        mediaProvider.isLiveHttpProvider &&
+        (!config.LINKEDIN_LIVE_PUBLISH_ENABLED || config.NODE_ENV === "test")
+      ) {
+        throw new AppError({
+          statusCode: 403,
+          code: "CAPABILITY_UNAVAILABLE",
+          message: "Live LinkedIn media upload is disabled by configuration",
+        });
+      }
+
+      const account = await db.linkedAccount.findFirst({
+        where: { id: input.linkedAccountId, userId: input.userId },
+        include: { credential: true },
+      });
+      if (!account) {
+        throw new AppError({
+          statusCode: 404,
+          code: "NOT_FOUND",
+          message: "LinkedIn account not found",
+        });
+      }
+      if (account.status !== "CONNECTED") {
+        throw new AppError({
+          statusCode: 409,
+          code: "INVALID_STATE",
+          message: "LinkedIn account is not connected",
+        });
+      }
+
+      await enforceUserMediaQuota(db, input.userId, bytes.byteLength);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const accessToken = decryptAccountToken(input.userId, account);
+
+      let storedObjectKey: string | null = null;
+      if (objectStorage?.enabled) {
+        const key = `${input.userId}/${sha256}-${input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+        await objectStorage.putObject({ key, contentType: mime, body: bytes });
+        storedObjectKey = key;
+      }
+
+      const initRes = await mediaProvider.initializeUpload({
+        endpoint: rule.endpoint,
+        ownerUrn: toPersonAuthorUrn(account.providerSubject),
+        mediaType: input.mediaType,
+        fileSizeBytes: bytes.byteLength,
+        ...(accessToken ? { accessToken } : {}),
+        apiVersion: config.LINKEDIN_API_VERSION,
+        timeoutMs: config.LINKEDIN_PUBLISH_TIMEOUT_MS,
+      });
+
+      if (mediaProvider.uploadBinary && accessToken) {
+        await mediaProvider.uploadBinary({
+          uploadUrl: initRes.uploadUrl,
+          accessToken,
+          contentType: mime,
+          bytes,
+          timeoutMs: config.LINKEDIN_PUBLISH_TIMEOUT_MS,
+        });
+      }
+
+      const created = await db.mediaAsset.create({
+        data: {
+          ownerUserId: input.userId,
+          linkedAccountId: account.id,
+          mediaType: input.mediaType,
+          mimeType: mime,
+          fileName: input.fileName,
+          fileSizeBytes: bytes.byteLength,
+          sha256,
+          providerAssetUrn: initRes.assetUrn,
+          status: "READY",
+        },
+      });
+
+      await audit.record({
+        userId: input.userId,
+        eventType: "MEDIA_COMPLETED",
+        actorType: "USER",
+        targetResourceType: "media_asset",
+        targetResourceId: created.id,
+        ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+        outcome: "SUCCESS",
+        metadata: { mediaType: created.mediaType, via: "chat_ingest", storedObjectKey },
+      });
+
+      return {
+        asset: toMediaDto(created),
+        postContent: buildPostMediaAttachment({
+          mediaType: created.mediaType,
+          providerAssetUrn: initRes.assetUrn,
+          fileName: created.fileName,
+        }),
+        storedObjectKey,
       };
     },
 

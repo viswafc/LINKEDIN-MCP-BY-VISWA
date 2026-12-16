@@ -1,0 +1,67 @@
+# Render Blueprint — Free Fallback Architecture (Render Free Web + External Neon Free PG + Cloudflare R2 + Resend)
+# Primary Zero-Subscription Production Architecture: Oracle Cloud Always Free (Ampere A1 2 OCPU / 12 GB RAM) + Neon/Local PG + R2 + Resend.
+services:
+  - type: web
+    name: linkedin-mcp-by-viswa-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerTarget: api
+    plan: free
+    healthCheckPath: /health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 3000
+      - key: TRUST_PROXY
+        value: "true"
+      - key: MCP_ENABLED
+        value: "true"
+      - key: MCP_REQUIRE_AUTH
+        value: "true"
+      - key: LINKEDIN_LIVE_PUBLISH_ENABLED
+        value: "false"
+      - key: OAUTH_SIGNING_ALG
+        value: RS256
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_BASE_URL
+        sync: false
+      - key: WEB_BASE_URL
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: MCP_ALLOWED_HOSTS
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: JWT_SIGNING_SECRET
+        generateValue: true
+      - key: CREDENTIAL_ENCRYPTION_KEY
+        sync: false
+      - key: LINKEDIN_CLIENT_ID
+        sync: false
+      - key: LINKEDIN_CLIENT_SECRET
+        sync: false
+      - key: LINKEDIN_REDIRECT_URI
+        sync: false
+      - key: EMAIL_DELIVERY_MODE
+        value: smtp
+      - key: EMAIL_FROM
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: OBJECT_STORAGE_ENDPOINT
+        sync: false
+      - key: OBJECT_STORAGE_BUCKET
+        sync: false
+      - key: OBJECT_STORAGE_ACCESS_KEY_ID
+        sync: false
+      - key: OBJECT_STORAGE_SECRET_ACCESS_KEY
+        sync: false

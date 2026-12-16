@@ -763,7 +763,7 @@ describe.skipIf(!testDbUrl)(
           mediaType: "IMAGE",
           fileSizeBytes: 100,
         }),
-      ).rejects.toMatchObject({ statusCode: 501, code: "CAPABILITY_UNAVAILABLE" });
+      ).rejects.toMatchObject({ statusCode: 500, code: "INTERNAL_ERROR" });
 
       // Null-prisma guards for schedulingService & mediaService
       const audit = createAuditService(null);
@@ -1059,6 +1059,149 @@ describe.skipIf(!testDbUrl)(
         .send({ password: delPass });
       expect(delOk.status).toBe(200);
       expect((await delAgent.get("/api/v1/auth/me")).status).toBe(401);
+    });
+
+    it("supports chat-native media ingestion, draft attachment, image publishing, and LinkedIn connect/disconnect MCP tools", async () => {
+      const agent = request.agent(appInstance.app);
+      const reg = await agent.post("/api/v1/auth/register").send({
+        email: `${testPrefix}-chatmedia@example.com`,
+        password: "StrongPassword!1234",
+        displayName: "Chat Media User",
+      });
+      expect(reg.status).toBe(201);
+      const csrf = reg.body.csrfToken as string;
+
+      const start = await agent.post("/api/v1/linkedin/connect").set("x-csrf-token", csrf);
+      const state = new URL(start.body.authorizeUrl as string).searchParams.get("state")!;
+      await agent.get(`/api/v1/linkedin/oauth/callback?code=chat-media-code&state=${state}`);
+
+      const dcr = await request(appInstance.app)
+        .post("/oauth/register")
+        .send({
+          client_name: `${testPrefix}-chatmedia-client`,
+          redirect_uris: ["http://127.0.0.1:8791/cb"],
+        });
+      const token = await mintMcpToken(
+        agent,
+        csrf,
+        dcr.body.client_id,
+        "http://127.0.0.1:8791/cb",
+        "account:read account:manage draft:read draft:write publish:request publish:execute",
+      );
+
+      const client = new Client({ name: "chat-media-client", version: "1.0.0" });
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+          requestInit: { headers: { Authorization: `Bearer ${token}` } },
+        }),
+      );
+
+      const connectRes = await client.callTool({
+        name: "get_linkedin_connect_url",
+        arguments: {},
+      });
+      const connectData = connectRes.structuredContent as {
+        connectPageUrl: string;
+        accounts: Array<{ id: string; status: string }>;
+      };
+      expect(connectData.connectPageUrl).toContain("/account");
+      expect(connectData.accounts[0]?.status).toBe("CONNECTED");
+      const accountId = connectData.accounts[0]!.id;
+
+      // Reject bad magic bytes
+      const badMagic = await client.callTool({
+        name: "ingest_media_from_chat",
+        arguments: {
+          linkedAccountId: accountId,
+          mediaType: "IMAGE",
+          fileName: "fake.png",
+          mimeType: "image/png",
+          base64Data: Buffer.from("not-a-png-file").toString("base64"),
+        },
+      });
+      expect(badMagic.isError).toBe(true);
+
+      // Reject SSRF sourceUrl
+      const ssrfUrl = await client.callTool({
+        name: "ingest_media_from_chat",
+        arguments: {
+          linkedAccountId: accountId,
+          mediaType: "IMAGE",
+          fileName: "ssrf.png",
+          mimeType: "image/png",
+          sourceUrl: "https://127.0.0.1/secret.png",
+        },
+      });
+      expect(ssrfUrl.isError).toBe(true);
+
+      // Ingest valid PNG base64
+      const validPng = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]).toString(
+        "base64",
+      );
+      const ingested = await client.callTool({
+        name: "ingest_media_from_chat",
+        arguments: {
+          linkedAccountId: accountId,
+          mediaType: "IMAGE",
+          fileName: "chat-banner.png",
+          mimeType: "image/png",
+          base64Data: validPng,
+        },
+      });
+      const asset = (ingested.structuredContent as { asset: { id: string; status: string } }).asset;
+      expect(asset.status).toBe("READY");
+
+      // Create draft, attach media, approve via web session, and publish with media
+      const draftRes = await client.callTool({
+        name: "create_draft",
+        arguments: {
+          linkedAccountId: accountId,
+          text: "Post with chat-ingested PNG",
+          visibility: "CONNECTIONS",
+        },
+      });
+      const draftId = (draftRes.structuredContent as { draft: { id: string } }).draft.id;
+
+      const attachedRes = await client.callTool({
+        name: "attach_media_to_draft",
+        arguments: { draftId, mediaAssetId: asset.id },
+      });
+      expect(
+        (attachedRes.structuredContent as { draft: { currentVersion: { mediaAssetId: string } } })
+          .draft.currentVersion.mediaAssetId,
+      ).toBe(asset.id);
+
+      const draftVersionId = (
+        attachedRes.structuredContent as { draft: { currentVersionId: string } }
+      ).draft.currentVersionId;
+      await agent.post(`/api/v1/drafts/${draftId}/preview`).set("x-csrf-token", csrf).send({});
+      const approvalRes = await agent
+        .post(`/api/v1/drafts/${draftId}/approvals`)
+        .set("x-csrf-token", csrf)
+        .send({ draftVersionId, confirmExactContent: true });
+
+      const pubRes = await client.callTool({
+        name: "publish_post",
+        arguments: {
+          approvalId: approvalRes.body.approval.id,
+          idempotencyKey: randomBytes(12).toString("hex"),
+        },
+      });
+      expect(pubRes.isError).toBeFalsy();
+      expect(publishSpy).toHaveBeenCalledWith(
+        expect.any(Object),
+        expect.objectContaining({ mediaAssetId: asset.id }),
+        expect.objectContaining({ mediaType: "IMAGE", title: "chat-banner.png" }),
+      );
+
+      // Disconnect via MCP
+      const discRes = await client.callTool({
+        name: "disconnect_linkedin_account",
+        arguments: { accountId },
+      });
+      expect((discRes.structuredContent as { status: string }).status).toBe("disconnected");
+
+      await client.close();
     });
   },
 );

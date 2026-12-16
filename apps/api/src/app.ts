@@ -60,6 +60,7 @@ import {
   type LinkedInMediaProvider,
   type MediaService,
 } from "./modules/media/media.service.js";
+import { createObjectStorageAdapter } from "./modules/media/objectStorage.js";
 import { createMediaRouter } from "./modules/media/media.routes.js";
 import { createSchedulingRouter } from "./modules/scheduling/scheduling.routes.js";
 import {
@@ -215,10 +216,19 @@ export function createApp(options: {
     publishingService,
     audit,
   });
+  const objectStorage = createObjectStorageAdapter({
+    endpoint: config.OBJECT_STORAGE_ENDPOINT,
+    bucket: config.OBJECT_STORAGE_BUCKET,
+    region: config.OBJECT_STORAGE_REGION,
+    accessKeyId: config.OBJECT_STORAGE_ACCESS_KEY_ID,
+    secretAccessKey: config.OBJECT_STORAGE_SECRET_ACCESS_KEY,
+  });
   const mediaService = createMediaService({
     prisma: db.prisma,
     config,
     mediaProvider: options.linkedInMediaProvider ?? createLiveMediaProvider(),
+    vault,
+    objectStorage,
     audit,
   });
 

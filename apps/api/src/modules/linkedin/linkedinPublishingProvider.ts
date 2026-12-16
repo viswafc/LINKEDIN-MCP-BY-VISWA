@@ -1,4 +1,4 @@
-import type { FailureCategory } from "@linkedin-mcp/shared";
+import type { FailureCategory, MediaType } from "@linkedin-mcp/shared";
 import type { CanonicalPublicationIntent } from "../publishing/canonicalIntent.js";
 
 const LINKEDIN_POSTS_URL = "https://api.linkedin.com/rest/posts";
@@ -25,11 +25,18 @@ export type ProviderPublishOutcome =
       safeMessage: string;
     };
 
+export interface LinkedInPostMediaAttachment {
+  providerAssetUrn: string;
+  mediaType: MediaType;
+  title?: string;
+}
+
 export interface LinkedInPublishingProvider {
   readonly isLiveHttpProvider: boolean;
   publishTextPost(
     ctx: { accessToken: string; apiVersion: string; timeoutMs: number },
     intent: CanonicalPublicationIntent,
+    media?: LinkedInPostMediaAttachment,
   ): Promise<ProviderPublishOutcome>;
 }
 
@@ -48,7 +55,7 @@ export function createLinkedInPublishingProvider(
   return {
     isLiveHttpProvider: true,
 
-    async publishTextPost(ctx, intent): Promise<ProviderPublishOutcome> {
+    async publishTextPost(ctx, intent, media): Promise<ProviderPublishOutcome> {
       const payload = {
         author: intent.providerAuthorUrn,
         commentary: intent.text,
@@ -58,6 +65,16 @@ export function createLinkedInPublishingProvider(
           targetEntities: [],
           thirdPartyDistributionChannels: [],
         },
+        ...(media
+          ? {
+              content: {
+                media: {
+                  id: media.providerAssetUrn,
+                  ...(media.mediaType !== "IMAGE" && media.title ? { title: media.title } : {}),
+                },
+              },
+            }
+          : {}),
         lifecycleState: "PUBLISHED",
         isReshareDisabledByAuthor: false,
       };
