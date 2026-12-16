@@ -7,8 +7,8 @@
 - **Project:** LINKEDIN MCP BY VISWA — _"Connect once. Manage through any compatible AI."_
 - **Owner:** VISWA AG (`viswafc`) | **License:** MIT (`LICENSE`)
 - **Repo:** `https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA.git`
-- **Current Branch:** `feat/production-authorization-upgrade` (branched from `main` @ `697d818`)
-- **Current Milestone:** **Production Authorization Upgrade Implemented & Verified** (`RS256`/`ES256` asymmetric JWKS + rotation + RFC 7009 revocation; `LINKEDIN_LIVE_PUBLISH_ENABLED=false`)
+- **Current Branch:** `feat/production-infrastructure-readiness` (stacked on PR #9 `feat/production-authorization-upgrade`)
+- **Current Milestone:** **Production Infrastructure & Deployment Readiness Implemented** (OAuth concurrency + browser consent, SMTP/webhook email retries, `PRODUCTION_DEPLOYMENT_PLAN.md`, `.env.production.example`, `deploy-preflight.mjs`)
 
 ## 2. Live Environment & Verified Baseline
 
@@ -35,4 +35,9 @@
 
 ## 5. Key Commands
 
-- **Diagnostics:** `npm run doctor` | **Check:** `npm run check` | **Coverage (90/85%):** `npm run test:coverage` | **E2E:** `npm run test:e2e` | **Audit:** `npm audit`
+- **Diagnostics:** `npm run doctor` | **Check:** `npm run check` | **Coverage (90/85%):** `npm run test:coverage` | **E2E:** `npm run test:e2e` | **Audit:** `npm audit` | **Preflight:** `node scripts/deploy-preflight.mjs`
+
+## 6. Permanent Development Workflow
+
+- **Milestone-Based Execution:** Group related objectives into major milestones; run targeted unit/integration checks during implementation and reserve the full suite (`format`, `lint`, `typecheck`, `test:coverage`, `test:e2e`, `npm audit`, `build`) for major milestone completion.
+- **Security & Approval Gates:** Security-sensitive changes receive immediate targeted security tests. Never skip tests, weaken assertions, expose public MCP prematurely, or enable `LINKEDIN_LIVE_PUBLISH_ENABLED=true` without explicit owner approval.

@@ -750,6 +750,63 @@ describe.skipIf(!testDbUrl)(
         client_id: clientId,
       });
       expect(refreshAfterRevoke.status).toBe(400);
+
+      // Browser HTML consent flow (unauthenticated redirect -> authenticated HTML form -> 302 callback)
+      const consentQuery = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: "http://127.0.0.1:8790/callback",
+        resource: "http://127.0.0.1:3000/mcp",
+        scope: "account:read",
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        state: "browser-state-1",
+      }).toString();
+
+      const unauthJson = await request(appInstance.app)
+        .get(`/oauth/authorize?${consentQuery}`)
+        .set("Accept", "application/json");
+      expect(unauthJson.status).toBe(401);
+
+      const unauthHtml = await request(appInstance.app)
+        .get(`/oauth/authorize?${consentQuery}`)
+        .set("Accept", "text/html");
+      expect(unauthHtml.status).toBe(302);
+      expect(unauthHtml.headers["location"]).toContain("/auth?returnTo=");
+
+      const consentHtml = await agent
+        .get(`/oauth/authorize?${consentQuery}`)
+        .set("Accept", "text/html");
+      expect(consentHtml.status).toBe(200);
+      expect(consentHtml.text).toContain('<form method="POST" action="/oauth/authorize">');
+      const csrfMatch = consentHtml.text.match(/name="_csrf" value="([^"]+)"/);
+      expect(csrfMatch?.[1]).toBeTruthy();
+
+      const missingCsrfForm = await agent
+        .post("/oauth/authorize")
+        .type("form")
+        .send({ client_id: clientId });
+      expect(missingCsrfForm.status).toBe(403);
+
+      const badCsrfForm = await agent
+        .post("/oauth/authorize")
+        .type("form")
+        .send({ _csrf: "wrong-csrf-token", client_id: clientId });
+      expect(badCsrfForm.status).toBe(403);
+
+      const formSubmit = await agent.post("/oauth/authorize").type("form").send({
+        _csrf: csrfMatch![1],
+        client_id: clientId,
+        redirect_uri: "http://127.0.0.1:8790/callback",
+        resource: "http://127.0.0.1:3000/mcp",
+        scope: "account:read",
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        state: "browser-state-1",
+      });
+      expect(formSubmit.status).toBe(302);
+      expect(formSubmit.headers["location"]).toMatch(
+        /^http:\/\/127\.0\.0\.1:8790\/callback\?code=.+&state=browser-state-1$/,
+      );
     });
   },
 );

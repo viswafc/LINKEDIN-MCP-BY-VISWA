@@ -47,9 +47,17 @@ const envSchema = z
     JWT_SIGNING_SECRET: optionalNonEmpty,
     CREDENTIAL_ENCRYPTION_KEY: optionalNonEmpty,
     CREDENTIAL_ENCRYPTION_KEY_VERSION: z.coerce.number().int().positive().default(1),
-    EMAIL_DELIVERY_MODE: z.enum(["disabled", "memory", "webhook"]).default("disabled"),
+    EMAIL_DELIVERY_MODE: z.enum(["disabled", "memory", "webhook", "smtp"]).default("disabled"),
     EMAIL_WEBHOOK_URL: optionalNonEmpty,
     EMAIL_WEBHOOK_TOKEN: optionalNonEmpty,
+    EMAIL_FROM: optionalNonEmpty,
+    SMTP_HOST: optionalNonEmpty,
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+    SMTP_SECURE: booleanFromEnv("false"),
+    SMTP_USER: optionalNonEmpty,
+    SMTP_PASS: optionalNonEmpty,
+    EMAIL_TIMEOUT_MS: z.coerce.number().int().min(500).max(60_000).default(10_000),
+    EMAIL_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
     SCHEDULER_POLL_MS: z.coerce.number().int().min(0).max(3_600_000).default(30_000),
 
     // Phase 2: LinkedIn OAuth 2.0 / OIDC (optional in dev/test)
@@ -127,6 +135,13 @@ const envSchema = z
           code: z.ZodIssueCode.custom,
           path: ["EMAIL_WEBHOOK_URL"],
           message: "EMAIL_WEBHOOK_URL is required when EMAIL_DELIVERY_MODE=webhook",
+        });
+      }
+      if (data.EMAIL_DELIVERY_MODE === "smtp" && (!data.SMTP_HOST || !data.EMAIL_FROM)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [!data.SMTP_HOST ? "SMTP_HOST" : "EMAIL_FROM"],
+          message: "SMTP_HOST and EMAIL_FROM are required when EMAIL_DELIVERY_MODE=smtp",
         });
       }
       if (data.CORS_ALLOWED_ORIGINS.includes("*")) {
