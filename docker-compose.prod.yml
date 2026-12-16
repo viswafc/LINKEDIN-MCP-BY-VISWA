@@ -1,0 +1,57 @@
+# Production overlay: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Expects a TLS-terminating reverse proxy (see deploy/nginx.conf) in front of 127.0.0.1:3000 and 127.0.0.1:5173.
+services:
+  postgres:
+    restart: always
+    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=256MB"]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1G
+
+  api:
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      TRUST_PROXY: "true"
+      LOG_LEVEL: info
+      MCP_ENABLED: "true"
+      MCP_REQUIRE_AUTH: "true"
+      LINKEDIN_LIVE_PUBLISH_ENABLED: "false"
+      SCHEDULER_POLL_MS: "30000"
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public&connection_limit=20&pool_timeout=15
+      APP_BASE_URL: ${APP_BASE_URL}
+      WEB_BASE_URL: ${WEB_BASE_URL}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
+      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS}
+      SESSION_SECRET: ${SESSION_SECRET}
+      JWT_SIGNING_SECRET: ${JWT_SIGNING_SECRET}
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY}
+      EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-disabled}
+      EMAIL_WEBHOOK_URL: ${EMAIL_WEBHOOK_URL:-}
+      EMAIL_WEBHOOK_TOKEN: ${EMAIL_WEBHOOK_TOKEN:-}
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+  web:
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
