@@ -8,6 +8,7 @@ import {
   type SystemInfoResponse,
 } from "@linkedin-mcp/shared";
 import type { AppConfig } from "../../config/env.js";
+import { buildInteroperabilityCatalog, buildOpenApiDocument } from "./interoperability.js";
 
 export function buildSystemInfoPayload(config: AppConfig): SystemInfoResponse {
   return {
@@ -40,6 +41,14 @@ export function createSystemRouter(config: AppConfig): Router {
 
   router.get("/info", (_req: Request, res: Response) => {
     res.status(200).json(buildSystemInfoPayload(config));
+  });
+
+  router.get("/integrations", (_req: Request, res: Response) => {
+    res.status(200).json(buildInteroperabilityCatalog(config));
+  });
+
+  router.get("/openapi.json", (_req: Request, res: Response) => {
+    res.status(200).json(buildOpenApiDocument(config));
   });
 
   return router;

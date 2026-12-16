@@ -54,6 +54,7 @@ import {
   createPublishingService,
   type PublishingService,
 } from "./modules/publishing/publishing.service.js";
+import { buildOpenApiDocument } from "./modules/system/interoperability.js";
 import { createSystemRouter } from "./modules/system/system.routes.js";
 import { createCredentialVault } from "./security/credentialVault.js";
 
@@ -185,6 +186,9 @@ export function createApp(options: {
   // Infrastructure, Auth, LinkedIn OAuth & OAuth 2.1 Discovery/Endpoints
   app.use("/health", createHealthRouter(db));
   app.use("/api/v1/system", createSystemRouter(config));
+  app.get("/api/v1/openapi.json", (_req, res) => {
+    res.status(200).json(buildOpenApiDocument(config));
+  });
   app.use("/api/v1/auth", createAuthRouter(authService, config));
   app.use(
     "/api/v1/linkedin",
