@@ -8,7 +8,7 @@
 - **Owner:** VISWA AG (`viswafc`) | **License:** MIT (`LICENSE`)
 - **Repo:** `https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA.git`
 - **Current Branch:** `feat/phase-8-public-distribution` (stacked on `main` ← PR #3 ← #4 ← #5 ← #6 ← #7 ← #8)
-- **Current Milestone:** **Phases 0–8 Implemented & Browser QA Verified (Awaiting Milestone 3.12 Live Publish Approval & PR Merges)**
+- **Current Milestone:** **Milestone 3.12 Live Publishing Verified & Merging Phases 3–8 into `main`** (`urn:li:share:7538906752449277952`; `LINKEDIN_LIVE_PUBLISH_ENABLED=false`)
 
 ## 2. Live Environment & Verified Baseline
 
@@ -19,7 +19,7 @@
 ## 3. Completed Work Across Phases
 
 - **Phase 0–2 (`main` @ `fe36f8e`):** Foundation, auth, encrypted vault, live Gate C OAuth (`openid`, `profile`, `email`, `w_member_social`).
-- **Phase 3 (PR #3 @ `7d3aa7f`, CI PASS):** Immutable drafts, exact preview, SHA-256 human approval, idempotent publishing engine (awaiting Milestone 3.12 live publish check).
+- **Phase 3 (PR #3 @ `7d3aa7f`, CI PASS):** Immutable drafts, exact preview, SHA-256 human approval, idempotent publishing engine, Milestone 3.12 live text post verified (`urn:li:share:7538906752449277952`).
 - **Phase 4 (PR #4 @ `e6ba41e`, CI PASS):** OAuth 2.1 PKCE + authenticated Streamable HTTP MCP server (`21` total tools as of Phase 6).
 - **Phase 5 (PR #5 @ `fcecd29`, CI PASS):** Integrations catalog, client config generator, OpenAPI 3.1 spec.
 - **Phase 6 (PR #6 @ `8c1648f`, CI PASS):** Persistent scheduling with execution leases & crash reconciliation, durable scheduling approval binding, mocked Image/Video/Document pipeline + draft attachment, full Light/Dark React product UI (`IntegrationsPage`, `CalendarAndMediaPage`, `AccountPage` deletion).
@@ -29,7 +29,7 @@
 ## 4. Pending Owner Approvals & Next Action
 
 - **Owner Approval Required:** Milestone 3.12 single live LinkedIn text post test; merging stacked PRs (#3–#8) into `main`; future public HTTPS deploy & `v1.0.0` release.
-- **Next Action for Owner:** Inspect [FINAL_INTEGRATION_AUDIT.md](FINAL_INTEGRATION_AUDIT.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md), then approve **Milestone 3.12** or stacked PR merges.
+- **Next Action for Owner:** Follow [docs/qa/OWNER_VERIFICATION_GUIDE.md](docs/qa/OWNER_VERIFICATION_GUIDE.md) at `http://127.0.0.1:5173` (or inspect [FINAL_INTEGRATION_AUDIT.md](FINAL_INTEGRATION_AUDIT.md)), then approve **Milestone 3.12** or sequential PR merges (`#3 → #8`).
 
 ## 5. Key Commands
 
