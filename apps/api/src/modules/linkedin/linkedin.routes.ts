@@ -18,6 +18,7 @@ const CallbackQuerySchema = z.object({
 export function createLinkedInRouter(
   linkedInService: LinkedInService,
   authService: AuthService,
+  webBaseUrl = "http://127.0.0.1:5173",
 ): Router {
   const router = Router();
   const auth = requireSession(authService);
@@ -44,6 +45,12 @@ export function createLinkedInRouter(
         : {}),
       ...(req.correlationId ? { correlationId: req.correlationId } : {}),
     });
+    if (req.accepts(["json", "html"]) === "html") {
+      const target = new URL(webBaseUrl);
+      target.searchParams.set("linkedin", "connected");
+      res.redirect(302, target.toString());
+      return;
+    }
     res.status(200).json({ account });
   });
 

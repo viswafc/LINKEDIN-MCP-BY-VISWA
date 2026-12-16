@@ -2,11 +2,9 @@ import {
   AuthSessionResponseSchema,
   LinkedAccountPermissionsSchema,
   LinkedAccountSummarySchema,
-  UserProfileSchema,
   type AuthSessionResponse,
   type LinkedAccountPermissions,
   type LinkedAccountSummary,
-  type UserProfile,
 } from "@linkedin-mcp/shared";
 import { z } from "zod";
 
@@ -70,12 +68,11 @@ export async function loginUser(input: {
   return AuthSessionResponseSchema.parse(await res.json());
 }
 
-export async function fetchCurrentUser(): Promise<UserProfile | null> {
-  const res = await fetch("/api/v1/auth/me", { credentials: "include" });
+export async function fetchCurrentUser(): Promise<AuthSessionResponse | null> {
+  const res = await fetch("/api/v1/auth/me?refreshCsrf=1", { credentials: "include" });
   if (res.status === 401) return null;
   if (!res.ok) throw new Error(await readErrorMessage(res));
-  const json = (await res.json()) as { user: unknown };
-  return UserProfileSchema.parse(json.user);
+  return AuthSessionResponseSchema.parse(await res.json());
 }
 
 export async function logoutUser(csrfToken: string, allSessions = false): Promise<void> {

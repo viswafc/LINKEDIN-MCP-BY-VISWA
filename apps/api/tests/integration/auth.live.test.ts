@@ -122,18 +122,24 @@ describe.skipIf(!testDbUrl)("User Authentication & Session Lifecycle (Live Postg
     const loginRes = await agent.post("/api/v1/auth/login").send({ email, password });
     expect(loginRes.status).toBe(200);
     expect(loginRes.body.user.emailVerified).toBe(true);
-    const csrfToken = loginRes.body.csrfToken as string;
+    expect(typeof loginRes.body.csrfToken).toBe("string");
 
     const meRes = await agent.get("/api/v1/auth/me");
     expect(meRes.status).toBe(200);
     expect(meRes.body.user.email).toBe(email);
+
+    // Refresh CSRF via query param issues a new working CSRF token
+    const meRefresh = await agent.get("/api/v1/auth/me?refreshCsrf=1");
+    expect(meRefresh.status).toBe(200);
+    const refreshedCsrf = meRefresh.body.csrfToken as string;
+    expect(typeof refreshedCsrf).toBe("string");
 
     // Missing CSRF rejected on state-changing logout
     const noCsrf = await agent.post("/api/v1/auth/logout");
     expect(noCsrf.status).toBe(403);
 
     // Valid logout revokes session
-    const logoutRes = await agent.post("/api/v1/auth/logout").set("x-csrf-token", csrfToken);
+    const logoutRes = await agent.post("/api/v1/auth/logout").set("x-csrf-token", refreshedCsrf);
     expect(logoutRes.status).toBe(200);
 
     const meAfterLogout = await agent.get("/api/v1/auth/me");

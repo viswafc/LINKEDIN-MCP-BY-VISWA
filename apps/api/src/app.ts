@@ -151,7 +151,10 @@ export function createApp(options: {
   app.use("/health", createHealthRouter(db));
   app.use("/api/v1/system", createSystemRouter(config));
   app.use("/api/v1/auth", createAuthRouter(authService, config));
-  app.use("/api/v1/linkedin", createLinkedInRouter(linkedInService, authService));
+  app.use(
+    "/api/v1/linkedin",
+    createLinkedInRouter(linkedInService, authService, config.WEB_BASE_URL),
+  );
   app.use(createOAuth21Router(oauth21Service, authService, config));
 
   // MCP Streamable HTTP endpoint

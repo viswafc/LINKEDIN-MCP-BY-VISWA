@@ -19,4 +19,5 @@
 - **Account State in `linkedin_mcp_dev`:** `provider: "linkedin"`, `status: "CONNECTED"`
 - **Encrypted Credential State:** `status: "ACTIVE"`, `keyVersion: 1`, `ivLen: 12`, `tagLen: 16`, `cipherLen: 350` (AES-256-GCM + AAD)
 - **OAuth Transaction Replay Protection:** `consumedAt` populated; replay rejected.
+- **Disconnect & Reconnect:** Live disconnect deleted `EncryptedCredential` and logged `LINKEDIN_ACCOUNT_DISCONNECTED`; live reconnect restored `CONNECTED` + `ACTIVE` encrypted credential and redirected back to the Account & Connections page.
 - **Log Redaction Check:** `0` occurrences of client secrets or bearer/access tokens in backend runtime logs.

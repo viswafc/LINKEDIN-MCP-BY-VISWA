@@ -35,7 +35,7 @@
 
 ## 4. Exact Blocker & Next Action (Where We Left Off)
 
-- **Gate C Result:** **PASS** (2026-12-16) — Live LinkedIn OAuth consent succeeded against `linkedin_mcp_dev`; `openid`, `profile`, `email`, and `w_member_social` granted; AES-256-GCM credentials stored (`ACTIVE`, `keyVersion: 1`, `hasRefreshToken: false`); `0` secrets in logs.
+- **Gate C Result:** **PASS** (2026-12-16) — Live LinkedIn OAuth consent, disconnect, reconnect, and post-OAuth browser redirect to Account & Connections succeeded against `linkedin_mcp_dev`; `openid`, `profile`, `email`, and `w_member_social` granted; AES-256-GCM credentials stored (`ACTIVE`, `keyVersion: 1`, `hasRefreshToken: false`); `0` secrets in logs.
 - **Next Phase:** **Phase 3 (LinkedIn Publishing Engine)** — waiting for explicit owner authorization to begin.
 
 ---

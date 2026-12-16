@@ -4,10 +4,14 @@ import { AppLayout } from "./layouts/AppLayout.js";
 import { AccountPage } from "./pages/AccountPage.js";
 import { AuthPage } from "./pages/AuthPage.js";
 import { LandingPage } from "./pages/LandingPage.js";
+import { fetchCurrentUser } from "./services/authApi.js";
 import { fetchBackendStatus } from "./services/systemApi.js";
 
 export function App() {
-  const [view, setView] = useState<"overview" | "account">("overview");
+  const [view, setView] = useState<"overview" | "account">(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("linkedin") === "connected" ? "account" : "overview";
+  });
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [oauthConfigured, setOauthConfigured] = useState(false);
 
@@ -18,6 +22,19 @@ export function App() {
         setOauthConfigured(res.systemInfo.capabilities.linkedinIntegration.oauthConfigured),
       )
       .catch(() => setOauthConfigured(false));
+
+    void fetchCurrentUser()
+      .then((restored) => {
+        if (!restored) return;
+        setSession(restored);
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("linkedin") === "connected") {
+          setView("account");
+          window.history.replaceState({}, "", window.location.pathname);
+        }
+      })
+      .catch(() => undefined);
+
     return () => controller.abort();
   }, []);
 

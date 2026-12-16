@@ -295,6 +295,15 @@ describe.skipIf(!testDbUrl)(
       expect(reauthRes.body.authorizeUrl).toContain(
         "https://www.linkedin.com/oauth/v2/authorization",
       );
+
+      // Browser Accept: text/html callback redirects back to frontend Account page
+      const htmlState = new URL(reauthRes.body.authorizeUrl as string).searchParams.get("state")!;
+      const htmlCb = await agent
+        .get("/api/v1/linkedin/oauth/callback")
+        .set("Accept", "text/html")
+        .query({ state: htmlState, code: "code-html" });
+      expect(htmlCb.status).toBe(302);
+      expect(htmlCb.headers["location"]).toContain("linkedin=connected");
     });
   },
 );

@@ -22,11 +22,12 @@ describe("authApi client", () => {
       status: "ACTIVE",
       createdAt: new Date().toISOString(),
     };
+    const payload = { user: validUser, csrfToken: "csrf-me-token" };
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ user: validUser }), { status: 200 })),
+      vi.fn(async () => new Response(JSON.stringify(payload), { status: 200 })),
     );
-    expect(await fetchCurrentUser()).toEqual(validUser);
+    expect(await fetchCurrentUser()).toEqual(payload);
 
     vi.stubGlobal(
       "fetch",

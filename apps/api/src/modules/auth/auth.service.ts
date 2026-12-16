@@ -299,6 +299,16 @@ export function createAuthService(deps: {
       };
     },
 
+    async refreshSessionCsrf(sessionId: string): Promise<string> {
+      const db = requireDb();
+      const rawCsrfToken = generateOpaqueToken(24);
+      await db.userSession.update({
+        where: { id: sessionId },
+        data: { csrfTokenHash: hashOpaqueToken(rawCsrfToken) },
+      });
+      return rawCsrfToken;
+    },
+
     async logout(sessionId: string, userId: string, correlationId?: string): Promise<void> {
       const db = requireDb();
       await db.userSession.updateMany({

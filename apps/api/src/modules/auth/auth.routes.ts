@@ -81,7 +81,13 @@ export function createAuthRouter(authService: AuthService, config: AppConfig): R
     });
   });
 
-  router.get("/me", requireSession(authService), (req: Request, res: Response) => {
+  router.get("/me", requireSession(authService), async (req: Request, res: Response) => {
+    if (req.query["refreshCsrf"] === "1") {
+      const csrfToken = await authService.refreshSessionCsrf(req.authSession!.sessionId);
+      res.setHeader(CSRF_HEADER_NAME, csrfToken);
+      res.status(200).json({ user: req.authSession!.user, csrfToken });
+      return;
+    }
     res.status(200).json({ user: req.authSession!.user });
   });
 
