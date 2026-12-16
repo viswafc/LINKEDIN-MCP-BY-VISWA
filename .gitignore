@@ -20,6 +20,10 @@ build/
 coverage/
 .vitest/
 test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+artifacts/qa/
 
 # Local database & generated artifacts
 prisma/generated/

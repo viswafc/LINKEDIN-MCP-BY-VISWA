@@ -18,8 +18,8 @@
    - **Status:** `MOCKED VERIFICATION` (Prisma execution leases, `reconcileStaleSchedules()`, durable approval binding to exact `intendedScheduledForUtc` + `intendedTimezone`, media draft attachments & `cleanupAbandonedMedia()`, responsive Light/Dark UI with `IntegrationsPage`, `CalendarAndMediaPage`, and account deletion).
 5. **Phase 7 — Production Readiness (`feat/phase-7-production-readiness`, `453ec8a`, PR #7 stacked on PR #6)**
    - **Status:** `VERIFIED LOCALLY` (Production `--omit=dev` non-root `Dockerfile`, `docker-compose.prod.yml`, `deploy/nginx.conf`, privacy-safe `/system/metrics`, webhook email delivery adapter, credential key-rotation tests, 18-domain audit & operations runbooks; container runtime `NOT RUN` locally).
-6. **Phase 8 — Public Distribution Preparation (`feat/phase-8-public-distribution`, PR #8 stacked on PR #7)**
-   - **Status:** `IMPLEMENTED` (`npm run setup`, `npm run doctor`, `.github` issue/PR templates, `CHANGELOG.md`, `PROJECT_STATUS.md`, `docs/phase-8/` release checklist, privacy draft, and cross-platform guides; not published/released).
+6. **Phase 8 — Public Distribution Preparation & Integrated Browser QA (`feat/phase-8-public-distribution`, PR #8 stacked on PR #7)**
+   - **Status:** `VERIFIED LOCALLY` (`npm run setup`, `npm run doctor`, `.github` issue/PR templates, `CHANGELOG.md`, `PROJECT_STATUS.md`, `docs/phase-8/`, Playwright + `@axe-core/playwright` E2E suite `npm run test:e2e`, `FINAL_INTEGRATION_AUDIT.md`, `docs/qa/QA_MATRICES.md`, and CI E2E gate; fixed WCAG 2.5.3 theme toggle and `datetime-local` UTC offset bug; not published/released).
 
 ## Owner Action Required Next
 
