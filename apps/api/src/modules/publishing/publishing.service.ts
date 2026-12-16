@@ -10,7 +10,10 @@ import type { AppConfig } from "../../config/env.js";
 import { AppError } from "../../core/errors.js";
 import type { CredentialVault } from "../../security/credentialVault.js";
 import type { AuditService } from "../audit/audit.service.js";
-import type { LinkedInPublishingProvider } from "../linkedin/linkedinPublishingProvider.js";
+import type {
+  LinkedInPostMediaAttachment,
+  LinkedInPublishingProvider,
+} from "../linkedin/linkedinPublishingProvider.js";
 import {
   buildCanonicalIntent,
   computeIntentHash,
@@ -194,7 +197,7 @@ export function createPublishingService(deps: {
             where: { id: input.approvalId, ownerUserId: input.userId },
             include: {
               draft: true,
-              draftVersion: true,
+              draftVersion: { include: { mediaAsset: true } },
               linkedAccount: { include: { credential: true } },
             },
           });
@@ -240,6 +243,28 @@ export function createPublishingService(deps: {
               code: "INVALID_STATE",
               message: "Draft was modified after approval; a new approval is required",
             });
+          }
+
+          const attachedMedia = approval.draftVersion.mediaAsset;
+          let mediaAttachment: LinkedInPostMediaAttachment | undefined;
+          if (approval.draftVersion.mediaAssetId) {
+            if (
+              !attachedMedia ||
+              attachedMedia.ownerUserId !== input.userId ||
+              attachedMedia.status !== "READY" ||
+              !attachedMedia.providerAssetUrn
+            ) {
+              throw new AppError({
+                statusCode: 409,
+                code: "INVALID_STATE",
+                message: "Attached media asset is not READY for publication",
+              });
+            }
+            mediaAttachment = {
+              providerAssetUrn: attachedMedia.providerAssetUrn,
+              mediaType: attachedMedia.mediaType,
+              title: attachedMedia.fileName,
+            };
           }
 
           const intent = buildCanonicalIntent({
@@ -345,6 +370,7 @@ export function createPublishingService(deps: {
             publication,
             attempt,
             intent,
+            media: mediaAttachment,
             credential: account.credential,
             accountId: account.id,
           };
@@ -440,6 +466,7 @@ export function createPublishingService(deps: {
             timeoutMs: config.LINKEDIN_PUBLISH_TIMEOUT_MS,
           },
           reservation.intent,
+          reservation.media,
         );
       } catch {
         outcome = {

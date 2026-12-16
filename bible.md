@@ -7,8 +7,8 @@
 - **Project:** LINKEDIN MCP BY VISWA — _"Connect once. Manage through any compatible AI."_
 - **Owner:** VISWA AG (`viswafc`) | **License:** MIT (`LICENSE`)
 - **Repo:** `https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA.git`
-- **Current Branch:** `feat/container-e2e-and-public-readiness` (branched from `main` @ `99ccdee`; PRs `#3`–`#11` merged)
-- **Current Milestone:** **Container Runtime Verification, CIMD & Deployment Plan Finalized** (`LINKEDIN_LIVE_PUBLISH_ENABLED=false`, public MCP disabled locally)
+- **Current Branch:** `feat/cloud-product-delivery` (branched from `main` @ `cf40e5f`; PRs `#3`–`#12` merged)
+- **Current Milestone:** **Cloud Product Delivery (`v1.0.0-rc.1`)** (Real LinkedIn Image API, S3/R2 object storage, 25 MCP tools, `INSTALL.md`, `render.yaml`, `RELEASE_READINESS.md`; `LINKEDIN_LIVE_PUBLISH_ENABLED=false`)
 
 ## 2. Live Environment & Verified Baseline
 

@@ -825,6 +825,178 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
       })),
   );
 
+  server.registerTool(
+    "get_linkedin_connect_url",
+    {
+      title: "Get LinkedIn Connect / Reauthorize URL",
+      description:
+        "Returns the authenticated web onboarding URL to connect or reauthorize a LinkedIn account via official OAuth, along with current account statuses (requires account:read scope).",
+      inputSchema: z.object({}).strict(),
+      outputSchema: z.object({
+        connectPageUrl: z.string().url(),
+        accounts: z.array(LinkedAccountSummarySchema),
+      }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async () =>
+      runAuthorizedTool(
+        authInfo,
+        "account:read",
+        "get_linkedin_connect_url",
+        audit,
+        async (userId) => ({
+          connectPageUrl: `${deps.config.WEB_BASE_URL.replace(/\/$/, "")}/account`,
+          accounts: await linkedInService.listAccounts(userId),
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "disconnect_linkedin_account",
+    {
+      title: "Disconnect LinkedIn Account",
+      description:
+        "Disconnects a user-owned LinkedIn account and invalidates its encrypted local credentials (requires account:manage scope).",
+      inputSchema: z.object({ accountId: z.string().uuid() }).strict(),
+      outputSchema: z.object({ status: z.literal("disconnected"), accountId: z.string().uuid() }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ accountId }) =>
+      runAuthorizedTool(
+        authInfo,
+        "account:manage",
+        "disconnect_linkedin_account",
+        audit,
+        async (userId) => {
+          await linkedInService.disconnectAccount(userId, accountId);
+          return { status: "disconnected" as const, accountId };
+        },
+      ),
+  );
+
+  server.registerTool(
+    "ingest_media_from_chat",
+    {
+      title: "Ingest Media from Chat",
+      description:
+        "Ingests an image/media payload from chat (base64Data or public HTTPS sourceUrl), validates magic bytes and quotas, stores in persistent object storage if configured, initializes/uploads to LinkedIn, and optionally attaches it to an existing draft (requires draft:write scope).",
+      inputSchema: z
+        .object({
+          linkedAccountId: z.string().uuid(),
+          mediaType: z.enum(["IMAGE", "VIDEO", "DOCUMENT"]).default("IMAGE"),
+          fileName: z.string().trim().min(1).max(255),
+          mimeType: z.string().trim().min(1).max(100),
+          base64Data: z.string().min(1).optional(),
+          sourceUrl: z.string().url().optional(),
+          draftId: z.string().uuid().optional(),
+        })
+        .strict(),
+      outputSchema: z.object({
+        asset: MediaAssetSummarySchema,
+        attachedDraft: DraftSummarySchema.nullable(),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ linkedAccountId, mediaType, fileName, mimeType, base64Data, sourceUrl, draftId }) =>
+      runAuthorizedTool(
+        authInfo,
+        "draft:write",
+        "ingest_media_from_chat",
+        audit,
+        async (userId) => {
+          const ingested = await mediaService.ingestFromChat({
+            userId,
+            linkedAccountId,
+            mediaType,
+            fileName,
+            mimeType,
+            ...(base64Data ? { base64Data } : {}),
+            ...(sourceUrl ? { sourceUrl } : {}),
+          });
+          let attachedDraft = null;
+          if (draftId) {
+            const existing = await draftService.getDraft(userId, draftId);
+            const current = existing.currentVersion;
+            if (!current) {
+              throw new AppError({
+                statusCode: 409,
+                code: "INVALID_STATE",
+                message: "Draft has no current version to attach media to",
+              });
+            }
+            attachedDraft = await draftService.updateDraft({
+              userId,
+              draftId,
+              text: current.text,
+              visibility: current.visibility,
+              mediaAssetId: ingested.asset.id,
+              expectedVersionCount: existing.versionCount,
+            });
+          }
+          return { asset: ingested.asset, attachedDraft };
+        },
+      ),
+  );
+
+  server.registerTool(
+    "attach_media_to_draft",
+    {
+      title: "Attach Media to Draft",
+      description:
+        "Attaches an existing READY media asset to a draft by creating a new draft version (requires draft:write scope).",
+      inputSchema: z
+        .object({
+          draftId: z.string().uuid(),
+          mediaAssetId: z.string().uuid(),
+        })
+        .strict(),
+      outputSchema: z.object({ draft: DraftSummarySchema }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ draftId, mediaAssetId }) =>
+      runAuthorizedTool(authInfo, "draft:write", "attach_media_to_draft", audit, async (userId) => {
+        const existing = await draftService.getDraft(userId, draftId);
+        const current = existing.currentVersion;
+        if (!current) {
+          throw new AppError({
+            statusCode: 409,
+            code: "INVALID_STATE",
+            message: "Draft has no current version",
+          });
+        }
+        return {
+          draft: await draftService.updateDraft({
+            userId,
+            draftId,
+            text: current.text,
+            visibility: current.visibility,
+            mediaAssetId,
+            expectedVersionCount: existing.versionCount,
+          }),
+        };
+      }),
+  );
+
   return server;
 }
 

@@ -2,6 +2,13 @@
 
 All notable changes to **LINKEDIN MCP BY VISWA** are documented in this file.
 
+## [1.0.0-rc.1] — Cloud Product Delivery (`feat/cloud-product-delivery`)
+
+- Implemented official LinkedIn Image API (`POST /rest/images?action=initializeUpload`, binary `PUT`, and `POST /rest/posts` `content.media.id` attachment).
+- Added zero-dependency SigV4 S3/R2-compatible persistent object storage (`objectStorage.ts`) and per-user free-tier media quotas.
+- Added chat-native MCP tools (`get_linkedin_connect_url`, `disconnect_linkedin_account`, `ingest_media_from_chat`, `attach_media_to_draft`) bringing the MCP suite to `25` tools.
+- Added `render.yaml` Blueprint, `INSTALL.md` universal onboarding guide, `RELEASE_READINESS.md`, asymmetric `RS256`/`ES256` JWKS + `pg_advisory_xact_lock`, CIMD, and CI container runtime E2E.
+
 ## [0.8.0] — Phase 8 (Public Distribution Preparation, Stacked on PR #7)
 
 - Added cross-platform `npm run setup` (`scripts/setup-local.mjs`) and `npm run doctor` (`scripts/doctor.mjs`) CLI diagnostics.

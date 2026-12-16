@@ -101,6 +101,24 @@ const envSchema = z
     MCP_RESOURCE_URL: optionalNonEmpty,
     OAUTH_SIGNING_ALG: z.enum(["RS256", "ES256"]).default("RS256"),
     OAUTH_ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+
+    // Object Storage (S3/R2-compatible persistent media storage)
+    OBJECT_STORAGE_ENDPOINT: optionalNonEmpty,
+    OBJECT_STORAGE_BUCKET: optionalNonEmpty,
+    OBJECT_STORAGE_REGION: z.string().trim().min(1).default("auto"),
+    OBJECT_STORAGE_ACCESS_KEY_ID: optionalNonEmpty,
+    OBJECT_STORAGE_SECRET_ACCESS_KEY: optionalNonEmpty,
+
+    // Free-Tier Quota Enforcement
+    MAX_DRAFTS_PER_USER: z.coerce.number().int().min(1).max(10_000).default(100),
+    MAX_MEDIA_ASSETS_PER_USER: z.coerce.number().int().min(1).max(1_000).default(50),
+    MAX_MEDIA_STORAGE_BYTES_PER_USER: z.coerce
+      .number()
+      .int()
+      .min(1024)
+      .max(10 * 1024 * 1024 * 1024)
+      .default(100 * 1024 * 1024),
+    MAX_ACTIVE_SCHEDULES_PER_USER: z.coerce.number().int().min(1).max(500).default(25),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV !== "test" && !data.DATABASE_URL) {
