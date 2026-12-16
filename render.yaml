@@ -5,7 +5,6 @@ services:
     name: linkedin-mcp-by-viswa-api
     runtime: docker
     dockerfilePath: ./Dockerfile
-    dockerTarget: api
     plan: free
     healthCheckPath: /health/live
     envVars:
