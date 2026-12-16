@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { randomUUID } from "node:crypto";
 import type { OAuthTokenVerifier } from "@modelcontextprotocol/express";
 import { OAuthError, OAuthErrorCode, type AuthInfo } from "@modelcontextprotocol/server";
@@ -93,13 +94,50 @@ function validateRedirectUri(uri: string): void {
   }
 }
 
+function isPrivateOrLoopbackHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (
+    lower === "localhost" ||
+    lower.endsWith(".localhost") ||
+    lower.endsWith(".local") ||
+    lower.endsWith(".internal")
+  ) {
+    return true;
+  }
+  const bare = lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
+  const ipType = isIP(bare);
+  if (ipType === 4) {
+    const parts = bare.split(".").map(Number);
+    const [a = 0, b = 0] = parts;
+    return (
+      a === 127 ||
+      a === 10 ||
+      a === 0 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    );
+  }
+  if (ipType === 6) {
+    return (
+      bare === "::1" ||
+      bare === "::" ||
+      bare.startsWith("fe80:") ||
+      bare.startsWith("fc") ||
+      bare.startsWith("fd")
+    );
+  }
+  return false;
+}
+
 export function createOAuth21Service(deps: {
   prisma: PrismaClient | null;
   config: AppConfig;
   vault: CredentialVault;
   audit: AuditService;
+  fetchImpl?: typeof fetch;
 }) {
-  const { prisma, config, vault, audit } = deps;
+  const { prisma, config, vault, audit, fetchImpl = fetch } = deps;
   type ActiveKeyEntry = {
     kid: string;
     alg: "RS256" | "ES256";
@@ -323,6 +361,102 @@ export function createOAuth21Service(deps: {
     },
   };
 
+  async function resolveClient(clientId: string) {
+    const db = requireDb();
+    const existing = await db.oAuthClient.findUnique({ where: { clientId } });
+    if (existing) {
+      return existing;
+    }
+
+    if (!clientId.startsWith("https://")) {
+      return null;
+    }
+
+    let cimdUrl: URL;
+    try {
+      cimdUrl = new URL(clientId);
+    } catch {
+      return null;
+    }
+
+    if (
+      cimdUrl.protocol !== "https:" ||
+      isPrivateOrLoopbackHost(cimdUrl.hostname) ||
+      cimdUrl.username !== "" ||
+      cimdUrl.password !== ""
+    ) {
+      throw new AppError({
+        statusCode: 400,
+        code: "VALIDATION_ERROR",
+        message: "CIMD client_id URL must be a public HTTPS endpoint",
+      });
+    }
+
+    let rawDoc: unknown;
+    try {
+      const response = await fetchImpl(cimdUrl.toString(), {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      rawDoc = await response.json();
+    } catch {
+      throw new AppError({
+        statusCode: 400,
+        code: "VALIDATION_ERROR",
+        message: "Failed to fetch Client ID Metadata Document",
+      });
+    }
+
+    if (typeof rawDoc !== "object" || rawDoc === null) {
+      throw new AppError({
+        statusCode: 400,
+        code: "VALIDATION_ERROR",
+        message: "Invalid Client ID Metadata Document",
+      });
+    }
+
+    const doc = rawDoc as Record<string, unknown>;
+    if (
+      doc["client_id"] !== clientId ||
+      typeof doc["client_name"] !== "string" ||
+      doc["client_name"].trim().length === 0 ||
+      !Array.isArray(doc["redirect_uris"]) ||
+      doc["redirect_uris"].length === 0 ||
+      !doc["redirect_uris"].every((u): u is string => typeof u === "string")
+    ) {
+      throw new AppError({
+        statusCode: 400,
+        code: "VALIDATION_ERROR",
+        message: "CIMD metadata document missing required fields or client_id mismatch",
+      });
+    }
+
+    for (const uri of doc["redirect_uris"]) {
+      validateRedirectUri(uri);
+    }
+
+    return db.oAuthClient.upsert({
+      where: { clientId },
+      update: {
+        clientName: doc["client_name"].trim().slice(0, 200),
+        redirectUris: doc["redirect_uris"],
+      },
+      create: {
+        clientId,
+        clientName: doc["client_name"].trim().slice(0, 200),
+        redirectUris: doc["redirect_uris"],
+        grantTypes: ["authorization_code", "refresh_token"],
+        tokenEndpointAuthMethod:
+          typeof doc["token_endpoint_auth_method"] === "string"
+            ? doc["token_endpoint_auth_method"]
+            : "none",
+      },
+    });
+  }
+
   return {
     tokenVerifier,
 
@@ -398,7 +532,7 @@ export function createOAuth21Service(deps: {
       scopes: string[];
       codeChallengeMethod: string;
     }): Promise<{ clientName: string; grantedScopes: string[] }> {
-      const db = requireDb();
+      requireDb();
       if (input.codeChallengeMethod !== "S256") {
         throw new AppError({
           statusCode: 400,
@@ -413,7 +547,7 @@ export function createOAuth21Service(deps: {
           message: "Invalid OAuth resource indicator",
         });
       }
-      const client = await db.oAuthClient.findUnique({ where: { clientId: input.clientId } });
+      const client = await resolveClient(input.clientId);
       if (!client || !client.redirectUris.includes(input.redirectUri)) {
         throw new AppError({
           statusCode: 400,
@@ -440,11 +574,12 @@ export function createOAuth21Service(deps: {
       redirectUris: string[];
       tokenEndpointAuthMethod?: string;
     }) {
-      const db = requireDb();
+      requireDb();
       for (const uri of input.redirectUris) {
         validateRedirectUri(uri);
       }
 
+      const db = requireDb();
       const clientId = `mcp_${generateOpaqueToken(16)}`;
       const created = await db.oAuthClient.create({
         data: {

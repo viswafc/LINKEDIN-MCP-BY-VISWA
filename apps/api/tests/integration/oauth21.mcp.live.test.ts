@@ -837,6 +837,104 @@ describe.skipIf(!testDbUrl)(
       });
       const [jwksA, jwksB] = await Promise.all([svcA.getJwks(), svcB.getJwks()]);
       expect(jwksA.keys.map((k) => k.kid)).toEqual(jwksB.keys.map((k) => k.kid));
+
+      // CIMD metadata advertisement, SSRF rejection, and valid HTTPS CIMD resolution
+      expect(asMeta.body.client_id_metadata_document_supported).toBe(true);
+
+      const cimdClientId = `https://chatgpt.example.com/oauth/${testPrefix}/client.json`;
+      const cimdSvc = createOAuth21Service({
+        prisma: db.prisma,
+        config: sharedCfg,
+        vault: sharedVault,
+        audit: sharedAudit,
+        fetchImpl: async (url) => {
+          if (String(url) === cimdClientId) {
+            return new Response(
+              JSON.stringify({
+                client_id: cimdClientId,
+                client_name: `${testPrefix}-cimd-client`,
+                redirect_uris: ["https://chatgpt.example.com/connector/oauth/cb1"],
+                token_endpoint_auth_method: "none",
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          return new Response("not found", { status: 404 });
+        },
+      });
+
+      const resolvedCimd = await cimdSvc.validateAuthorizeRequest({
+        clientId: cimdClientId,
+        redirectUri: "https://chatgpt.example.com/connector/oauth/cb1",
+        resource: "http://127.0.0.1:3000/mcp",
+        scopes: ["account:read"],
+        codeChallengeMethod: "S256",
+      });
+      expect(resolvedCimd.clientName).toBe(`${testPrefix}-cimd-client`);
+
+      for (const ssrfClientId of [
+        "https://127.0.0.1/client.json",
+        "https://10.0.0.1/client.json",
+        "https://172.16.0.1/client.json",
+        "https://192.168.1.1/client.json",
+        "https://169.254.169.254/latest/meta-data",
+        "https://[::1]/client.json",
+        "https://[fc00::1]/client.json",
+        "https://metadata.google.internal/client.json",
+      ]) {
+        await expect(
+          cimdSvc.validateAuthorizeRequest({
+            clientId: ssrfClientId,
+            redirectUri: "https://chatgpt.example.com/connector/oauth/cb1",
+            resource: "http://127.0.0.1:3000/mcp",
+            scopes: ["account:read"],
+            codeChallengeMethod: "S256",
+          }),
+        ).rejects.toThrow(/public HTTPS endpoint/);
+      }
+
+      // CIMD upstream HTTP failure & client_id mismatch rejected
+      const badFetchSvc = createOAuth21Service({
+        prisma: db.prisma,
+        config: sharedCfg,
+        vault: sharedVault,
+        audit: sharedAudit,
+        fetchImpl: async () => new Response("err", { status: 502 }),
+      });
+      await expect(
+        badFetchSvc.validateAuthorizeRequest({
+          clientId: `https://chatgpt.example.com/oauth/${testPrefix}/fail.json`,
+          redirectUri: "https://chatgpt.example.com/connector/oauth/cb1",
+          resource: "http://127.0.0.1:3000/mcp",
+          scopes: ["account:read"],
+          codeChallengeMethod: "S256",
+        }),
+      ).rejects.toThrow(/Failed to fetch/);
+
+      const mismatchSvc = createOAuth21Service({
+        prisma: db.prisma,
+        config: sharedCfg,
+        vault: sharedVault,
+        audit: sharedAudit,
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              client_id: "https://other.example.com/client.json",
+              client_name: "Mismatch",
+              redirect_uris: ["https://chatgpt.example.com/connector/oauth/cb1"],
+            }),
+            { status: 200 },
+          ),
+      });
+      await expect(
+        mismatchSvc.validateAuthorizeRequest({
+          clientId: `https://chatgpt.example.com/oauth/${testPrefix}/mismatch.json`,
+          redirectUri: "https://chatgpt.example.com/connector/oauth/cb1",
+          resource: "http://127.0.0.1:3000/mcp",
+          scopes: ["account:read"],
+          codeChallengeMethod: "S256",
+        }),
+      ).rejects.toThrow(/mismatch/);
     });
   },
 );

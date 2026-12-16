@@ -1,7 +1,7 @@
 # PROJECT STATUS — LINKEDIN MCP BY VISWA
 
 **Updated:** 2026-12-16  
-**Active Branch:** `feat/workflow-optimization-and-ci` (stacked on PR #10 ← PR #9 ← `main` @ `697d818`)  
+**Active Branch:** `feat/container-e2e-and-public-readiness` (branched from `main` @ `99ccdee`)  
 **Safety State:** `LINKEDIN_LIVE_PUBLISH_ENABLED=false` (plus `NODE_ENV=test` block). Zero real LinkedIn posts published, scheduled, or media uploaded.
 
 | Phase     | Objective                                                            | Status              | Evidence                                                                                                                                                  | Remaining action                                                                                  |
