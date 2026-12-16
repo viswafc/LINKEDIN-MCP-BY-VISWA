@@ -164,6 +164,14 @@ export function createApp(options: {
     createEmailDeliveryAdapter(config.EMAIL_DELIVERY_MODE, {
       webhookUrl: config.EMAIL_WEBHOOK_URL,
       webhookToken: config.EMAIL_WEBHOOK_TOKEN,
+      fromAddress: config.EMAIL_FROM,
+      smtpHost: config.SMTP_HOST,
+      smtpPort: config.SMTP_PORT,
+      smtpSecure: config.SMTP_SECURE,
+      smtpUser: config.SMTP_USER,
+      smtpPass: config.SMTP_PASS,
+      timeoutMs: config.EMAIL_TIMEOUT_MS,
+      maxRetries: config.EMAIL_MAX_RETRIES,
     });
   const vault = createCredentialVault({
     keyBase64: config.CREDENTIAL_ENCRYPTION_KEY,

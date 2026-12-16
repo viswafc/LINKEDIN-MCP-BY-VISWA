@@ -100,11 +100,13 @@ export function createOAuth21Service(deps: {
   audit: AuditService;
 }) {
   const { prisma, config, vault, audit } = deps;
-  let cachedActiveKey: {
+  type ActiveKeyEntry = {
     kid: string;
     alg: "RS256" | "ES256";
     privateKey: Awaited<ReturnType<typeof importJWK>>;
-  } | null = null;
+  };
+  let cachedActiveKey: ActiveKeyEntry | null = null;
+  let activeKeyPromise: Promise<ActiveKeyEntry> | null = null;
 
   function requireDb(): PrismaClient {
     if (!prisma) {
@@ -133,51 +135,62 @@ export function createOAuth21Service(deps: {
     return { kid, alg, publicJwk, privateKey, encryptedPrivateKey };
   }
 
-  async function ensureActiveSigningKey() {
+  async function ensureActiveSigningKey(): Promise<ActiveKeyEntry> {
     const db = requireDb();
     if (cachedActiveKey && cachedActiveKey.alg === config.OAUTH_SIGNING_ALG) {
       return cachedActiveKey;
     }
-
-    const existing = await db.oAuthSigningKey.findFirst({
-      where: { status: "ACTIVE", algorithm: config.OAUTH_SIGNING_ALG },
-      orderBy: { createdAt: "desc" },
-    });
-
-    if (existing) {
-      const decrypted = vault.decrypt(
-        deserializeEncryptedPayload(existing.encryptedPrivateKey),
-        `oauth_signing_key:${existing.kid}`,
-      );
-      const parsedJwk = JSON.parse(decrypted) as JWK;
-      const privateKey = await importJWK(parsedJwk, existing.algorithm);
-      cachedActiveKey = {
-        kid: existing.kid,
-        alg: existing.algorithm as "RS256" | "ES256",
-        privateKey,
-      };
-      return cachedActiveKey;
+    if (activeKeyPromise) {
+      return activeKeyPromise;
     }
 
-    const generated = await generateEncryptedSigningKey(config.OAUTH_SIGNING_ALG);
-    const now = new Date();
-    const created = await db.oAuthSigningKey.create({
-      data: {
-        kid: generated.kid,
-        algorithm: generated.alg,
-        publicJwk: generated.publicJwk as unknown as Prisma.InputJsonValue,
-        encryptedPrivateKey: generated.encryptedPrivateKey,
-        keyVersion: config.CREDENTIAL_ENCRYPTION_KEY_VERSION,
-        status: "ACTIVE",
-        activatedAt: now,
-      },
-    });
-    cachedActiveKey = {
-      kid: created.kid,
-      alg: generated.alg,
-      privateKey: generated.privateKey,
-    };
-    return cachedActiveKey;
+    activeKeyPromise = (async () => {
+      try {
+        const existing = await db.oAuthSigningKey.findFirst({
+          where: { status: "ACTIVE", algorithm: config.OAUTH_SIGNING_ALG },
+          orderBy: { createdAt: "desc" },
+        });
+
+        if (existing) {
+          const decrypted = vault.decrypt(
+            deserializeEncryptedPayload(existing.encryptedPrivateKey),
+            `oauth_signing_key:${existing.kid}`,
+          );
+          const parsedJwk = JSON.parse(decrypted) as JWK;
+          const privateKey = await importJWK(parsedJwk, existing.algorithm);
+          cachedActiveKey = {
+            kid: existing.kid,
+            alg: existing.algorithm as "RS256" | "ES256",
+            privateKey,
+          };
+          return cachedActiveKey;
+        }
+
+        const generated = await generateEncryptedSigningKey(config.OAUTH_SIGNING_ALG);
+        const now = new Date();
+        const created = await db.oAuthSigningKey.create({
+          data: {
+            kid: generated.kid,
+            algorithm: generated.alg,
+            publicJwk: generated.publicJwk as unknown as Prisma.InputJsonValue,
+            encryptedPrivateKey: generated.encryptedPrivateKey,
+            keyVersion: config.CREDENTIAL_ENCRYPTION_KEY_VERSION,
+            status: "ACTIVE",
+            activatedAt: now,
+          },
+        });
+        cachedActiveKey = {
+          kid: created.kid,
+          alg: generated.alg,
+          privateKey: generated.privateKey,
+        };
+        return cachedActiveKey;
+      } finally {
+        activeKeyPromise = null;
+      }
+    })();
+
+    return activeKeyPromise;
   }
 
   async function loadVerificationKeySet(): Promise<JSONWebKeySet> {

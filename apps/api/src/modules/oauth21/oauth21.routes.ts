@@ -3,7 +3,9 @@ import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { AppConfig } from "../../config/env.js";
-import { requireCsrf, requireSession } from "../../middleware/requireAuth.js";
+import { AppError } from "../../core/errors.js";
+import { requireCsrf, requireSession, SESSION_COOKIE_NAME } from "../../middleware/requireAuth.js";
+import { hashOpaqueToken, timingSafeEqualStrings } from "../../security/cryptoTokens.js";
 import type { AuthService } from "../auth/auth.service.js";
 import type { OAuth21Service } from "./oauth21.service.js";
 
@@ -118,47 +120,85 @@ export function createOAuth21Router(
     res.status(201).json(registered);
   });
 
-  router.get(
-    "/oauth/authorize",
-    requireSession(authService),
-    async (req: Request, res: Response) => {
-      const parsed = AuthorizeSchema.parse(req.query);
-      const scopes = parsed.scope.split(/\s+/).filter(Boolean);
-      const validated = await oauth21Service.validateAuthorizeRequest({
-        clientId: parsed.client_id,
-        redirectUri: parsed.redirect_uri,
-        resource: parsed.resource,
-        scopes,
-        codeChallengeMethod: parsed.code_challenge_method,
-      });
+  router.get("/oauth/authorize", async (req: Request, res: Response) => {
+    const parsed = AuthorizeSchema.parse(req.query);
+    const scopes = parsed.scope.split(/\s+/).filter(Boolean);
+    const validated = await oauth21Service.validateAuthorizeRequest({
+      clientId: parsed.client_id,
+      redirectUri: parsed.redirect_uri,
+      resource: parsed.resource,
+      scopes,
+      codeChallengeMethod: parsed.code_challenge_method,
+    });
 
-      const csrfToken = await authService.refreshSessionCsrf(req.authSession!.sessionId);
-
-      if (req.accepts(["json", "html"]) === "json") {
-        res.status(200).json({
-          consentRequired: true,
-          clientName: validated.clientName,
-          scopes: validated.grantedScopes,
-          resource: parsed.resource,
-          csrfToken,
-        });
+    const sessionToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const session = sessionToken ? await authService.authenticateSession(sessionToken) : null;
+    if (!session) {
+      if (req.accepts(["json", "html"]) === "html") {
+        const returnTo = encodeURIComponent(req.originalUrl);
+        res.redirect(302, `${config.WEB_BASE_URL.replace(/\/$/, "")}/auth?returnTo=${returnTo}`);
         return;
       }
+      throw new AppError({
+        statusCode: 401,
+        code: "UNAUTHORIZED",
+        message: "Authentication required",
+      });
+    }
 
-      res
-        .status(200)
-        .type("html")
-        .send(
-          `<!doctype html><html><head><meta charset="utf-8"><title>Authorize AI Client</title></head><body><h1>Authorize ${escapeHtml(validated.clientName)}</h1><p>Scopes: ${escapeHtml(validated.grantedScopes.join(", "))}</p><p>Resource: ${escapeHtml(parsed.resource)}</p><p>Submit an authenticated POST /oauth/authorize request with CSRF token to grant access.</p></body></html>`,
-        );
-    },
-  );
+    const csrfToken = await authService.refreshSessionCsrf(session.sessionId);
+
+    if (req.accepts(["json", "html"]) === "json") {
+      res.status(200).json({
+        consentRequired: true,
+        clientName: validated.clientName,
+        scopes: validated.grantedScopes,
+        resource: parsed.resource,
+        csrfToken,
+      });
+      return;
+    }
+
+    const denyUrl = new URL(parsed.redirect_uri);
+    denyUrl.searchParams.set("error", "access_denied");
+    if (parsed.state) {
+      denyUrl.searchParams.set("state", parsed.state);
+    }
+
+    res
+      .status(200)
+      .type("html")
+      .send(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Authorize AI Client — LINKEDIN MCP BY VISWA</title><style>body{font-family:system-ui,sans-serif;max-width:520px;margin:3rem auto;padding:1.5rem;border:1px solid #cbd5e1;border-radius:12px}button{background:#0f172a;color:#fff;border:0;padding:.65rem 1.25rem;border-radius:8px;cursor:pointer;font-weight:600}a{margin-left:1rem;color:#dc2626}</style></head><body><h1>Authorize ${escapeHtml(validated.clientName)}</h1><p><strong>Resource:</strong> ${escapeHtml(parsed.resource)}</p><p><strong>Requested Scopes:</strong> ${escapeHtml(validated.grantedScopes.join(", "))}</p><form method="POST" action="/oauth/authorize"><input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}"><input type="hidden" name="client_id" value="${escapeHtml(parsed.client_id)}"><input type="hidden" name="redirect_uri" value="${escapeHtml(parsed.redirect_uri)}"><input type="hidden" name="resource" value="${escapeHtml(parsed.resource)}"><input type="hidden" name="scope" value="${escapeHtml(parsed.scope)}"><input type="hidden" name="code_challenge" value="${escapeHtml(parsed.code_challenge)}"><input type="hidden" name="code_challenge_method" value="${escapeHtml(parsed.code_challenge_method)}">${parsed.state ? `<input type="hidden" name="state" value="${escapeHtml(parsed.state)}">` : ""}<button type="submit">Approve Access</button><a href="${escapeHtml(denyUrl.toString())}">Deny</a></form></body></html>`,
+      );
+  });
 
   router.post(
     "/oauth/authorize",
     requireSession(authService),
-    requireCsrf,
     async (req: Request, res: Response) => {
+      const isFormSubmit =
+        req.is("application/x-www-form-urlencoded") === "application/x-www-form-urlencoded";
+      const headerCsrf = req.header("x-csrf-token")?.trim();
+      const bodyCsrf =
+        isFormSubmit && typeof req.body?._csrf === "string" ? req.body._csrf.trim() : undefined;
+      const providedCsrf = headerCsrf ?? bodyCsrf;
+
+      if (!providedCsrf) {
+        throw new AppError({
+          statusCode: 403,
+          code: "FORBIDDEN",
+          message: "Missing CSRF token",
+        });
+      }
+      if (!timingSafeEqualStrings(hashOpaqueToken(providedCsrf), req.authSession!.csrfTokenHash)) {
+        throw new AppError({
+          statusCode: 403,
+          code: "FORBIDDEN",
+          message: "Invalid CSRF token",
+        });
+      }
+
       const parsed = AuthorizeSchema.parse(req.body);
       const scopes = parsed.scope.split(/\s+/).filter(Boolean);
       const result = await oauth21Service.createAuthorizationCode({
@@ -171,6 +211,17 @@ export function createOAuth21Router(
         codeChallengeMethod: parsed.code_challenge_method,
         ...(req.correlationId ? { correlationId: req.correlationId } : {}),
       });
+
+      if (isFormSubmit) {
+        const callbackUrl = new URL(parsed.redirect_uri);
+        callbackUrl.searchParams.set("code", result.code);
+        if (parsed.state) {
+          callbackUrl.searchParams.set("state", parsed.state);
+        }
+        res.redirect(302, callbackUrl.toString());
+        return;
+      }
+
       res.status(200).json({
         code: result.code,
         expiresAt: result.expiresAt,
