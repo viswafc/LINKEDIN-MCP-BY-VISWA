@@ -178,6 +178,26 @@ export function LandingPage() {
         </div>
       </section>
 
+      <section id="security" className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <h2 className="text-lg font-semibold text-slate-900">Privacy &amp; Security Guarantees</h2>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="rounded-lg border border-slate-200 p-4">
+            <h3 className="text-sm font-semibold text-slate-900">Zero Token Exposure</h3>
+            <p className="mt-1 text-xs text-slate-600">
+              LinkedIn OAuth tokens are encrypted with AES-256-GCM at rest and never returned to
+              browsers, AI assistants, or application logs.
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200 p-4">
+            <h3 className="text-sm font-semibold text-slate-900">Human-in-the-Loop Approval</h3>
+            <p className="mt-1 text-xs text-slate-600">
+              Every immediate or scheduled publication requires explicit human confirmation bound to
+              the immutable content hash, account, visibility, and execution time.
+            </p>
+          </div>
+        </div>
+      </section>
+
       <section id="roadmap" className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
         <h2 className="text-lg font-semibold text-slate-900">Planned Capabilities</h2>
         <p className="mt-1 text-sm text-slate-600">

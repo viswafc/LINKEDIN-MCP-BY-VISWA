@@ -408,10 +408,29 @@ export function createLinkedInService(deps: {
         });
       }
 
+      const now = new Date();
       await db.$transaction(async (tx) => {
         await tx.encryptedCredential.deleteMany({
           where: { linkedAccountId: account.id },
         });
+        const pendingSchedules = await tx.scheduledPublication.findMany({
+          where: { linkedAccountId: account.id, status: "SCHEDULED" },
+          select: { id: true, approvalId: true },
+        });
+        if (pendingSchedules.length > 0) {
+          await tx.scheduledPublication.updateMany({
+            where: { id: { in: pendingSchedules.map((s) => s.id) }, status: "SCHEDULED" },
+            data: {
+              status: "CANCELLED",
+              cancelledAt: now,
+              lastErrorMessage: "Cancelled automatically when LinkedIn account was disconnected.",
+            },
+          });
+          await tx.publicationApproval.updateMany({
+            where: { id: { in: pendingSchedules.map((s) => s.approvalId) }, status: "PENDING" },
+            data: { status: "REVOKED", revokedAt: now },
+          });
+        }
         await tx.linkedAccount.update({
           where: { id: account.id },
           data: {

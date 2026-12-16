@@ -31,6 +31,7 @@ export function createDraftRouter(draftService: DraftService, authService: AuthS
       linkedAccountId: body.linkedAccountId,
       text: body.text,
       visibility: body.visibility,
+      ...(body.mediaAssetId !== undefined ? { mediaAssetId: body.mediaAssetId } : {}),
       ...(req.correlationId ? { correlationId: req.correlationId } : {}),
     });
     res.status(201).json({ draft });
@@ -61,6 +62,7 @@ export function createDraftRouter(draftService: DraftService, authService: AuthS
       ...(body.linkedAccountId !== undefined ? { linkedAccountId: body.linkedAccountId } : {}),
       ...(body.text !== undefined ? { text: body.text } : {}),
       ...(body.visibility !== undefined ? { visibility: body.visibility } : {}),
+      ...(body.mediaAssetId !== undefined ? { mediaAssetId: body.mediaAssetId } : {}),
       expectedVersionCount: body.expectedVersionCount,
       ...(req.correlationId ? { correlationId: req.correlationId } : {}),
     });

@@ -48,16 +48,49 @@ export const FailureCategorySchema = z.enum([
 ]);
 export type FailureCategory = z.infer<typeof FailureCategorySchema>;
 
+export const MediaTypeSchema = z.enum(["IMAGE", "VIDEO", "DOCUMENT"]);
+export type MediaType = z.infer<typeof MediaTypeSchema>;
+
+export const MediaUploadStatusSchema = z.enum(["INITIALIZED", "UPLOADED", "READY", "FAILED"]);
+export type MediaUploadStatus = z.infer<typeof MediaUploadStatusSchema>;
+
+export const RegisterMediaRequestSchema = z.object({
+  linkedAccountId: z.string().uuid(),
+  mediaType: MediaTypeSchema,
+  mimeType: z.string().trim().min(3).max(128),
+  fileName: z.string().trim().min(1).max(255),
+  fileSizeBytes: z.number().int().positive(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/i),
+});
+
+export const MediaAssetSummarySchema = z.object({
+  id: z.string().uuid(),
+  ownerUserId: z.string().uuid(),
+  linkedAccountId: z.string().uuid(),
+  mediaType: MediaTypeSchema,
+  mimeType: z.string(),
+  fileName: z.string(),
+  fileSizeBytes: z.number().int().positive(),
+  sha256: z.string(),
+  providerAssetUrn: z.string().nullable(),
+  status: MediaUploadStatusSchema,
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type MediaAssetSummaryDto = z.infer<typeof MediaAssetSummarySchema>;
+
 export const CreateDraftRequestSchema = z.object({
   linkedAccountId: z.string().uuid(),
   text: z.string(),
   visibility: PostVisibilitySchema.default("PUBLIC"),
+  mediaAssetId: z.string().uuid().nullable().optional(),
 });
 
 export const UpdateDraftRequestSchema = z.object({
   linkedAccountId: z.string().uuid().optional(),
   text: z.string().optional(),
   visibility: PostVisibilitySchema.optional(),
+  mediaAssetId: z.string().uuid().nullable().optional(),
   expectedVersionCount: z.number().int().positive(),
 });
 
@@ -72,6 +105,7 @@ export const DraftVersionSchema = z.object({
   versionNumber: z.number().int().positive(),
   text: z.string(),
   visibility: PostVisibilitySchema,
+  mediaAssetId: z.string().uuid().nullable().optional(),
   contentHash: z.string().length(64),
   createdByUserId: z.string().uuid(),
   createdAt: z.string().datetime(),
@@ -118,6 +152,7 @@ export const PreviewResponseSchema = z.object({
     grantedScopes: z.array(z.string()),
   }),
   requiredPermissions: z.array(z.string()),
+  mediaAsset: MediaAssetSummarySchema.nullable().optional(),
   validation: ContentValidationResultSchema,
   published: z.literal(false),
   createdAt: z.string().datetime(),
@@ -127,6 +162,8 @@ export type PreviewResponseDto = z.infer<typeof PreviewResponseSchema>;
 export const CreateApprovalRequestSchema = z.object({
   draftVersionId: z.string().uuid(),
   confirmExactContent: z.literal(true),
+  intendedScheduledForUtc: z.string().datetime().optional(),
+  intendedTimezone: z.string().trim().min(1).max(64).optional(),
 });
 
 export const ApprovalSummarySchema = z.object({
@@ -138,6 +175,8 @@ export const ApprovalSummarySchema = z.object({
   approvedContentHash: z.string().length(64),
   approvedOperation: z.string(),
   approvedVisibility: PostVisibilitySchema,
+  intendedScheduledForUtc: z.string().datetime().nullable().optional(),
+  intendedTimezone: z.string().nullable().optional(),
   status: ApprovalStatusSchema,
   approvedAt: z.string().datetime(),
   expiresAt: z.string().datetime(),
@@ -218,6 +257,7 @@ export const CreateScheduleRequestSchema = z.object({
 });
 
 export const RescheduleRequestSchema = z.object({
+  approvalId: z.string().uuid(),
   scheduledForUtc: z.string().datetime(),
   timezone: z.string().trim().min(1).max(64),
 });
@@ -239,34 +279,3 @@ export const ScheduledPublicationSummarySchema = z.object({
   cancelledAt: z.string().datetime().nullable(),
 });
 export type ScheduledPublicationSummaryDto = z.infer<typeof ScheduledPublicationSummarySchema>;
-
-export const MediaTypeSchema = z.enum(["IMAGE", "VIDEO", "DOCUMENT"]);
-export type MediaType = z.infer<typeof MediaTypeSchema>;
-
-export const MediaUploadStatusSchema = z.enum(["INITIALIZED", "UPLOADED", "READY", "FAILED"]);
-export type MediaUploadStatus = z.infer<typeof MediaUploadStatusSchema>;
-
-export const RegisterMediaRequestSchema = z.object({
-  linkedAccountId: z.string().uuid(),
-  mediaType: MediaTypeSchema,
-  mimeType: z.string().trim().min(3).max(128),
-  fileName: z.string().trim().min(1).max(255),
-  fileSizeBytes: z.number().int().positive(),
-  sha256: z.string().regex(/^[a-f0-9]{64}$/i),
-});
-
-export const MediaAssetSummarySchema = z.object({
-  id: z.string().uuid(),
-  ownerUserId: z.string().uuid(),
-  linkedAccountId: z.string().uuid(),
-  mediaType: MediaTypeSchema,
-  mimeType: z.string(),
-  fileName: z.string(),
-  fileSizeBytes: z.number().int().positive(),
-  sha256: z.string(),
-  providerAssetUrn: z.string().nullable(),
-  status: MediaUploadStatusSchema,
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
-});
-export type MediaAssetSummaryDto = z.infer<typeof MediaAssetSummarySchema>;

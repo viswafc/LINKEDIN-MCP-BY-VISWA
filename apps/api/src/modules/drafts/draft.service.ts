@@ -11,6 +11,7 @@ function toVersionDto(v: PostDraftVersion): DraftVersionDto {
     versionNumber: v.versionNumber,
     text: v.text,
     visibility: v.visibility,
+    mediaAssetId: v.mediaAssetId ?? null,
     contentHash: v.contentHash,
     createdByUserId: v.createdByUserId,
     createdAt: v.createdAt.toISOString(),
@@ -63,18 +64,41 @@ export function createDraftService(deps: { prisma: PrismaClient | null; audit: A
     return account;
   }
 
+  async function verifyOwnedMediaAsset(
+    db: PrismaClient,
+    userId: string,
+    linkedAccountId: string,
+    mediaAssetId: string,
+  ) {
+    const asset = await db.mediaAsset.findFirst({
+      where: { id: mediaAssetId, ownerUserId: userId, linkedAccountId },
+    });
+    if (!asset) {
+      throw new AppError({
+        statusCode: 404,
+        code: "NOT_FOUND",
+        message: "Media asset not found for this LinkedIn account",
+      });
+    }
+    return asset;
+  }
+
   return {
     async createDraft(input: {
       userId: string;
       linkedAccountId: string;
       text: string;
       visibility: PostVisibility;
+      mediaAssetId?: string | null;
       correlationId?: string;
     }): Promise<DraftSummaryDto> {
       const db = requireDb();
       await verifyOwnedAccount(db, input.userId, input.linkedAccountId);
+      if (input.mediaAssetId) {
+        await verifyOwnedMediaAsset(db, input.userId, input.linkedAccountId, input.mediaAssetId);
+      }
 
-      const contentHash = computeContentHash(input.text, input.visibility);
+      const contentHash = computeContentHash(input.text, input.visibility, input.mediaAssetId);
       const { draft, version } = await db.$transaction(async (tx) => {
         const createdDraft = await tx.postDraft.create({
           data: {
@@ -90,6 +114,7 @@ export function createDraftService(deps: { prisma: PrismaClient | null; audit: A
             versionNumber: 1,
             text: input.text,
             visibility: input.visibility,
+            mediaAssetId: input.mediaAssetId ?? null,
             contentHash,
             createdByUserId: input.userId,
           },
@@ -203,6 +228,7 @@ export function createDraftService(deps: { prisma: PrismaClient | null; audit: A
       linkedAccountId?: string;
       text?: string;
       visibility?: PostVisibility;
+      mediaAssetId?: string | null;
       expectedVersionCount: number;
       correlationId?: string;
     }): Promise<DraftSummaryDto> {
@@ -230,8 +256,13 @@ export function createDraftService(deps: { prisma: PrismaClient | null; audit: A
       const prevVersion = existing.versions[0];
       const nextText = input.text ?? prevVersion?.text ?? "";
       const nextVisibility = input.visibility ?? prevVersion?.visibility ?? "PUBLIC";
+      const nextMediaAssetId =
+        input.mediaAssetId !== undefined ? input.mediaAssetId : (prevVersion?.mediaAssetId ?? null);
+      if (nextMediaAssetId) {
+        await verifyOwnedMediaAsset(db, input.userId, nextAccountId, nextMediaAssetId);
+      }
       const nextVersionNum = input.expectedVersionCount + 1;
-      const contentHash = computeContentHash(nextText, nextVisibility);
+      const contentHash = computeContentHash(nextText, nextVisibility, nextMediaAssetId);
       const now = new Date();
 
       const { draft, version, revokedCount } = await db.$transaction(async (tx) => {
@@ -261,6 +292,7 @@ export function createDraftService(deps: { prisma: PrismaClient | null; audit: A
             versionNumber: nextVersionNum,
             text: nextText,
             visibility: nextVisibility,
+            mediaAssetId: nextMediaAssetId,
             contentHash,
             createdByUserId: input.userId,
           },
@@ -325,6 +357,7 @@ export function createDraftService(deps: { prisma: PrismaClient | null; audit: A
         draftId: input.draftId,
         text: target.text,
         visibility: target.visibility,
+        mediaAssetId: target.mediaAssetId ?? null,
         expectedVersionCount: input.expectedVersionCount,
         ...(input.correlationId ? { correlationId: input.correlationId } : {}),
       });

@@ -243,6 +243,19 @@ export function createMediaService(deps: {
       });
       return rows.map(toMediaDto);
     },
+
+    /** Cleans up abandoned INITIALIZED media uploads never completed within retention window. */
+    async cleanupAbandonedMedia(
+      olderThanMs = 24 * 60 * 60_000,
+      asOf = new Date(),
+    ): Promise<number> {
+      if (!prisma) return 0;
+      const cutoff = new Date(asOf.getTime() - olderThanMs);
+      const deleted = await prisma.mediaAsset.deleteMany({
+        where: { status: "INITIALIZED", createdAt: { lt: cutoff } },
+      });
+      return deleted.count;
+    },
   };
 }
 

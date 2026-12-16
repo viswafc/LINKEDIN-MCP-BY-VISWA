@@ -400,6 +400,7 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
           linkedAccountId: z.string().uuid(),
           text: z.string(),
           visibility: PostVisibilitySchema.default("PUBLIC"),
+          mediaAssetId: z.string().uuid().nullable().optional(),
         })
         .strict(),
       outputSchema: z.object({ draft: DraftSummarySchema }),
@@ -410,13 +411,14 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
         openWorldHint: false,
       },
     },
-    async ({ linkedAccountId, text, visibility }) =>
+    async ({ linkedAccountId, text, visibility, mediaAssetId }) =>
       runAuthorizedTool(authInfo, "draft:write", "create_draft", audit, async (userId) => ({
         draft: await draftService.createDraft({
           userId,
           linkedAccountId,
           text,
           visibility,
+          ...(mediaAssetId !== undefined ? { mediaAssetId } : {}),
         }),
       })),
   );
@@ -434,6 +436,7 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
           linkedAccountId: z.string().uuid().optional(),
           text: z.string().optional(),
           visibility: PostVisibilitySchema.optional(),
+          mediaAssetId: z.string().uuid().nullable().optional(),
         })
         .strict(),
       outputSchema: z.object({ draft: DraftSummarySchema }),
@@ -444,7 +447,7 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
         openWorldHint: false,
       },
     },
-    async ({ draftId, expectedVersionCount, linkedAccountId, text, visibility }) =>
+    async ({ draftId, expectedVersionCount, linkedAccountId, text, visibility, mediaAssetId }) =>
       runAuthorizedTool(authInfo, "draft:write", "update_draft", audit, async (userId) => ({
         draft: await draftService.updateDraft({
           userId,
@@ -453,6 +456,7 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
           ...(linkedAccountId !== undefined ? { linkedAccountId } : {}),
           ...(text !== undefined ? { text } : {}),
           ...(visibility !== undefined ? { visibility } : {}),
+          ...(mediaAssetId !== undefined ? { mediaAssetId } : {}),
         }),
       })),
   );
@@ -712,10 +716,11 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
     {
       title: "Reschedule Post",
       description:
-        "Reschedules an existing SCHEDULED entry to a new future UTC timestamp and IANA timezone (requires schedule:manage scope).",
+        "Reschedules an existing SCHEDULED entry using a fresh human scheduling approval bound to the new UTC timestamp and IANA timezone (requires schedule:manage scope).",
       inputSchema: z
         .object({
           scheduleId: z.string().uuid(),
+          approvalId: z.string().uuid(),
           scheduledForUtc: z.string().datetime(),
           timezone: z.string().trim().min(1).max(64),
         })
@@ -728,11 +733,12 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
         openWorldHint: false,
       },
     },
-    async ({ scheduleId, scheduledForUtc, timezone }) =>
+    async ({ scheduleId, approvalId, scheduledForUtc, timezone }) =>
       runAuthorizedTool(authInfo, "schedule:manage", "reschedule_post", audit, async (userId) => ({
         schedule: await schedulingService.reschedulePost({
           userId,
           scheduleId,
+          approvalId,
           scheduledForUtc,
           timezone,
         }),

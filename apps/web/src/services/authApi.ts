@@ -143,3 +143,13 @@ export async function revokeOAuthGrant(grantId: string, csrfToken: string): Prom
   });
   if (!res.ok) throw new Error(await readErrorMessage(res));
 }
+
+export async function deleteUserAccount(password: string, csrfToken: string): Promise<void> {
+  const res = await fetch("/api/v1/auth/account", {
+    method: "DELETE",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "x-csrf-token": csrfToken },
+    body: JSON.stringify({ password }),
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+}

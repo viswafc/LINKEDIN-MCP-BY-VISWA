@@ -26,6 +26,10 @@ export function createApprovalRouter(
         userId: req.authSession!.userId,
         draftId,
         draftVersionId: body.draftVersionId,
+        ...(body.intendedScheduledForUtc !== undefined
+          ? { intendedScheduledForUtc: body.intendedScheduledForUtc }
+          : {}),
+        ...(body.intendedTimezone !== undefined ? { intendedTimezone: body.intendedTimezone } : {}),
         ...(req.correlationId ? { correlationId: req.correlationId } : {}),
       });
       res.status(201).json({ approval });

@@ -8,58 +8,35 @@
 
 ## 1. Persistent Publication Scheduling Architecture
 
-### 1.1 Data Model & Invariants
+### 1.1 Data Model & Durable Authorization Binding
 
-- Table `scheduled_publications` (`ScheduledPublication` in `prisma/schema.prisma`) persists:
-  - Tenant ownership (`owner_user_id`), linked account (`linked_account_id`), `draft_id`, `draft_version_id`, and `approval_id`.
-  - `scheduled_for_utc` (UTC execution timestamp) and `timezone` (validated against `Intl.DateTimeFormat` IANA identifiers).
-  - Durable lifecycle state `ScheduleStatus`: `SCHEDULED` → `PROCESSING` → `COMPLETED` | `FAILED` | `CANCELLED`.
-- Explicit human approval prerequisite:
-  - Scheduling requires an existing, unexpired `PENDING` human `PublicationApproval` created for the current `draftVersionId`.
-  - Editing or archiving the draft automatically transitions any `SCHEDULED` rows for that draft to `CANCELLED` (`apps/api/src/modules/drafts/draft.service.ts`), preventing silent publication of altered text.
-  - Explicit cancellation (`POST /api/v1/schedules/:scheduleId/cancel` or `cancel_scheduled_post`) atomically marks the schedule `CANCELLED` and revokes its `PENDING` `PublicationApproval`.
+- `scheduled_publications` (`ScheduledPublication` in `prisma/schema.prisma`) persists:
+  - Tenant ownership (`owner_user_id`), linked account (`linked_account_id`), `draft_id`, `draft_version_id`, and unique `approval_id`.
+  - `scheduled_for_utc` (UTC execution timestamp) and `timezone` (validated via `Intl.DateTimeFormat` IANA identifiers).
+  - Durable execution lease (`lease_expires_at`) and lifecycle `ScheduleStatus`: `SCHEDULED` → `PROCESSING` → `COMPLETED` | `FAILED` | `CANCELLED`.
+- Explicit human approval bound to execution window (`publication_approvals`):
+  - `PublicationApproval` supports `intended_scheduled_for_utc` and `intended_timezone` cryptographically included in `approved_content_hash` (`operation: "SCHEDULE_PERSONAL_POST"`), giving durable scheduled approvals an execution window independent of short-lived immediate-publish TTLs.
+  - Scheduling rejects unbound immediate approvals (`409 INVALID_STATE`) and timestamp/timezone mismatches (`409 INVALID_STATE`).
+  - Rescheduling **requires** a fresh human `approvalId` bound to the new UTC time and timezone, atomically revoking the prior approval.
+  - Editing/archiving the draft (`draft.service.ts`) or disconnecting the LinkedIn account (`linkedin.service.ts`) automatically cancels active `SCHEDULED` jobs and revokes their `PENDING` approvals.
 
-### 1.2 Durable Background Processing & Concurrency Safety
+### 1.2 Durable Background Worker & Job Queue Evaluation
 
-- `SchedulingService.processDueSchedules(asOf)` scans `status = SCHEDULED AND scheduledForUtc <= asOf`.
-- Each due row is claimed atomically using `prisma.scheduledPublication.updateMany({ where: { id, status: "SCHEDULED" }, data: { status: "PROCESSING" } })`.
-- Only the winning worker proceeds and invokes `publishingService.publishApprovedDraft` with deterministic idempotency key `sched-${job.id}`.
-- Concurrent worker ticks cannot double-publish the same schedule.
+- **PostgreSQL Library Evaluation (`pg-boss` / Graphile Worker):** Evaluated adding an external queue library versus our native Prisma/PostgreSQL state machine. Retained PostgreSQL compare-and-swap row claiming (`updateMany({ where: { id, status: "SCHEDULED" }, data: { status: "PROCESSING", leaseExpiresAt } })`) + `reconcileStaleSchedules()` startup/lease recovery + `server.ts` background interval (`SCHEDULER_POLL_MS`, disabled in `NODE_ENV=test`) to avoid introducing extra runtime tables, unmanaged schemas, or external dependency attack surface while preserving strict single-execution idempotency.
 
 ---
 
-## 2. LinkedIn Media Upload Feasibility Research
+## 2. LinkedIn Media Upload Feasibility & Draft Attachment
 
-| Media Type | Official Endpoint                                                      | Allowed MIME Types (Validated Baseline) | Max Size Baseline | Provider Asset URN Prefix | `POST /rest/posts` Attachment Shape |
-| ---------- | ---------------------------------------------------------------------- | --------------------------------------- | ----------------- | ------------------------- | ----------------------------------- |
-| Image      | `POST https://api.linkedin.com/rest/images?action=initializeUpload`    | `image/jpeg`, `image/png`, `image/gif`  | 10 MiB            | `urn:li:image:...`        | `content: { media: { id } }`        |
-| Video      | `POST https://api.linkedin.com/rest/videos?action=initializeUpload`    | `video/mp4`                             | 200 MiB           | `urn:li:video:...`        | `content: { media: { id, title } }` |
-| Document   | `POST https://api.linkedin.com/rest/documents?action=initializeUpload` | `application/pdf`                       | 100 MiB           | `urn:li:document:...`     | `content: { media: { id, title } }` |
+| Media Type | Official Endpoint                                                      | Allowed MIME Types                     | Max Size | Provider URN          | Draft/Post Shape                                     |
+| ---------- | ---------------------------------------------------------------------- | -------------------------------------- | -------- | --------------------- | ---------------------------------------------------- |
+| Image      | `POST https://api.linkedin.com/rest/images?action=initializeUpload`    | `image/jpeg`, `image/png`, `image/gif` | 10 MiB   | `urn:li:image:...`    | `PostDraftVersion.mediaAssetId` + `content.media.id` |
+| Video      | `POST https://api.linkedin.com/rest/videos?action=initializeUpload`    | `video/mp4`                            | 200 MiB  | `urn:li:video:...`    | `content.media.{ id, title }`                        |
+| Document   | `POST https://api.linkedin.com/rest/documents?action=initializeUpload` | `application/pdf`                      | 100 MiB  | `urn:li:document:...` | `content.media.{ id, title }`                        |
 
-### Official Evidence & Limitations
+### Media Lifecycle & Safety Controls
 
-- LinkedIn REST Media APIs require the same OAuth 2.0 Bearer token (`w_member_social`), `LinkedIn-Version: 202611` (`YYYYMM`), and `X-Restli-Protocol-Version: 2.0.0` headers.
-- Media upload is a two-step upload-then-reference flow (`initializeUpload` → HTTP `PUT` binary upload to LinkedIn upload URL → attach asset URN in `POST /rest/posts`).
-- **Safety Gate:** `createLiveMediaProvider()` refuses live external uploads (`403 CAPABILITY_UNAVAILABLE` in `MediaService` when `LINKEDIN_LIVE_PUBLISH_ENABLED=false` or `NODE_ENV=test`, and `501` default stub). Only mocked upload registration/completion flows run in automated verification until separate live verification is approved.
-
----
-
-## 3. REST & MCP Interfaces
-
-### REST Endpoints (`/api/v1/schedules`, `/api/v1/media`)
-
-- `POST /api/v1/schedules` (session + CSRF)
-- `GET /api/v1/schedules/calendar?from=...&to=...` (session)
-- `PATCH /api/v1/schedules/:scheduleId` (session + CSRF)
-- `POST /api/v1/schedules/:scheduleId/cancel` (session + CSRF)
-- `POST /api/v1/media/initialize` (session + CSRF)
-- `POST /api/v1/media/:mediaId/complete` (session + CSRF)
-- `GET /api/v1/media` (session)
-
-### MCP Tools (`apps/api/src/mcp/mcpServer.ts`)
-
-- `schedule_post` (`schedule:manage`)
-- `reschedule_post` (`schedule:manage`)
-- `cancel_scheduled_post` (`schedule:manage`)
-- `get_content_calendar` (`schedule:manage`)
-- `list_media_assets` (`draft:read`)
+- `PostDraftVersion.mediaAssetId` binds uploaded/registered media to immutable draft versions and contributes to `contentHash`.
+- `PreviewService` includes attached media metadata and warns if an attached asset is not yet in `READY` state.
+- `MediaService.cleanupAbandonedMedia()` prunes stale `INITIALIZED` uploads past the retention window.
+- **Safety Gate:** Live HTTP media uploads remain disabled (`403 CAPABILITY_UNAVAILABLE` in `MediaService` when `LINKEDIN_LIVE_PUBLISH_ENABLED=false` or `NODE_ENV=test`, and `501` in `createLiveMediaProvider()`).

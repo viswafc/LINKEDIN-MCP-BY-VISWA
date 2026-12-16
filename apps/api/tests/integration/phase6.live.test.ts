@@ -11,6 +11,7 @@ import { parseEnv } from "../../src/config/env.js";
 import { createDatabaseClient, type DatabaseClient } from "../../src/infrastructure/database.js";
 import { createLogger } from "../../src/infrastructure/logger.js";
 import { createAuditService } from "../../src/modules/audit/audit.service.js";
+import { createEmailDeliveryAdapter } from "../../src/modules/auth/emailAdapter.js";
 import type { LinkedInProviderAdapter } from "../../src/modules/linkedin/linkedinProvider.js";
 import type {
   LinkedInPublishingProvider,
@@ -242,16 +243,46 @@ describe.skipIf(!testDbUrl)(
       });
       const draftId = draftRes.body.draft.id as string;
 
-      const appRes1 = await agentA
-        .post(`/api/v1/drafts/${draftId}/approvals`)
-        .set("x-csrf-token", csrfA)
-        .send({ draftVersionId: draftRes.body.draft.currentVersionId, confirmExactContent: true });
-      expect(appRes1.status).toBe(201);
-      const approvalId1 = appRes1.body.approval.id as string;
-
       const future1 = new Date(Date.now() + 60 * 60_000).toISOString();
       const future2 = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
       const past = new Date(Date.now() - 60_000).toISOString();
+
+      // Immediate approval (no intendedScheduledForUtc) is REJECTED for scheduling
+      const immAppRes = await agentA
+        .post(`/api/v1/drafts/${draftId}/approvals`)
+        .set("x-csrf-token", csrfA)
+        .send({ draftVersionId: draftRes.body.draft.currentVersionId, confirmExactContent: true });
+      expect(immAppRes.status).toBe(201);
+      const immSchedAttempt = await agentA
+        .post("/api/v1/schedules")
+        .set("x-csrf-token", csrfA)
+        .send({
+          approvalId: immAppRes.body.approval.id,
+          scheduledForUtc: future1,
+          timezone: "Asia/Kolkata",
+        });
+      expect(immSchedAttempt.status).toBe(409);
+
+      // Durable scheduling approval bound to exact execution window
+      const appRes1 = await agentA
+        .post(`/api/v1/drafts/${draftId}/approvals`)
+        .set("x-csrf-token", csrfA)
+        .send({
+          draftVersionId: draftRes.body.draft.currentVersionId,
+          confirmExactContent: true,
+          intendedScheduledForUtc: future1,
+          intendedTimezone: "Asia/Kolkata",
+        });
+      expect(appRes1.status).toBe(201);
+      const approvalId1 = appRes1.body.approval.id as string;
+
+      // Scheduling with mismatched timestamp against bound approval fails with 409
+      const mismatchTime = await agentA.post("/api/v1/schedules").set("x-csrf-token", csrfA).send({
+        approvalId: approvalId1,
+        scheduledForUtc: future2,
+        timezone: "Asia/Kolkata",
+      });
+      expect(mismatchTime.status).toBe(409);
 
       // Reject invalid IANA timezone & past date
       const badTz = await agentA
@@ -282,31 +313,67 @@ describe.skipIf(!testDbUrl)(
       expect(schedRes.body.schedule.status).toBe("SCHEDULED");
       const scheduleId1 = schedRes.body.schedule.id as string;
 
-      // Reschedule validation failures + cross-tenant + valid reschedule
+      // Fresh human approval required for rescheduling
+      const reschedApp = await agentA
+        .post(`/api/v1/drafts/${draftId}/approvals`)
+        .set("x-csrf-token", csrfA)
+        .send({
+          draftVersionId: draftRes.body.draft.currentVersionId,
+          confirmExactContent: true,
+          intendedScheduledForUtc: future2,
+          intendedTimezone: "America/New_York",
+        });
+      expect(reschedApp.status).toBe(201);
+      const reschedApprovalId = reschedApp.body.approval.id as string;
+
+      // Reusing old approvalId on reschedule is rejected (409)
+      const reuseOldResched = await agentA
+        .patch(`/api/v1/schedules/${scheduleId1}`)
+        .set("x-csrf-token", csrfA)
+        .send({
+          approvalId: approvalId1,
+          scheduledForUtc: future2,
+          timezone: "America/New_York",
+        });
+      expect(reuseOldResched.status).toBe(409);
+
+      // Reschedule validation failures + cross-tenant + valid reschedule with fresh approval
       const badReschedTz = await agentA
         .patch(`/api/v1/schedules/${scheduleId1}`)
         .set("x-csrf-token", csrfA)
-        .send({ scheduledForUtc: future2, timezone: "Invalid/Zone" });
+        .send({
+          approvalId: reschedApprovalId,
+          scheduledForUtc: future2,
+          timezone: "Invalid/Zone",
+        });
       expect(badReschedTz.status).toBe(400);
 
       const badReschedPast = await agentA
         .patch(`/api/v1/schedules/${scheduleId1}`)
         .set("x-csrf-token", csrfA)
-        .send({ scheduledForUtc: past, timezone: "UTC" });
+        .send({ approvalId: reschedApprovalId, scheduledForUtc: past, timezone: "UTC" });
       expect(badReschedPast.status).toBe(400);
 
       const crossResched = await agentB
         .patch(`/api/v1/schedules/${scheduleId1}`)
         .set("x-csrf-token", csrfB)
-        .send({ scheduledForUtc: future2, timezone: "UTC" });
+        .send({ approvalId: reschedApprovalId, scheduledForUtc: future2, timezone: "UTC" });
       expect(crossResched.status).toBe(404);
 
       const reschedOk = await agentA
         .patch(`/api/v1/schedules/${scheduleId1}`)
         .set("x-csrf-token", csrfA)
-        .send({ scheduledForUtc: future2, timezone: "America/New_York" });
+        .send({
+          approvalId: reschedApprovalId,
+          scheduledForUtc: future2,
+          timezone: "America/New_York",
+        });
       expect(reschedOk.status).toBe(200);
       expect(reschedOk.body.schedule.timezone).toBe("America/New_York");
+
+      // Prior approval was automatically revoked upon rescheduling
+      const oldAppCheck = await agentA.get(`/api/v1/approvals/${approvalId1}`);
+      expect(oldAppCheck.body.approval.status).toBe("REVOKED");
 
       // Calendar query with from/to range
       const calRes = await agentA.get("/api/v1/schedules/calendar").query({
@@ -330,7 +397,7 @@ describe.skipIf(!testDbUrl)(
       const reschedCancelled = await agentA
         .patch(`/api/v1/schedules/${scheduleId1}`)
         .set("x-csrf-token", csrfA)
-        .send({ scheduledForUtc: future2, timezone: "UTC" });
+        .send({ approvalId: reschedApprovalId, scheduledForUtc: future2, timezone: "UTC" });
       expect(reschedCancelled.status).toBe(409);
 
       const cancelAgain = await agentA
@@ -349,7 +416,12 @@ describe.skipIf(!testDbUrl)(
       const appRes2 = await agentA
         .post(`/api/v1/drafts/${draftId}/approvals`)
         .set("x-csrf-token", csrfA)
-        .send({ draftVersionId: editDraft.body.draft.currentVersionId, confirmExactContent: true });
+        .send({
+          draftVersionId: editDraft.body.draft.currentVersionId,
+          confirmExactContent: true,
+          intendedScheduledForUtc: future1,
+          intendedTimezone: "UTC",
+        });
       const schedRes2 = await agentA
         .post("/api/v1/schedules")
         .set("x-csrf-token", csrfA)
@@ -371,7 +443,12 @@ describe.skipIf(!testDbUrl)(
       const appRes3 = await agentA
         .post(`/api/v1/drafts/${draftId}/approvals`)
         .set("x-csrf-token", csrfA)
-        .send({ draftVersionId: editDraft.body.draft.currentVersionId, confirmExactContent: true });
+        .send({
+          draftVersionId: editDraft.body.draft.currentVersionId,
+          confirmExactContent: true,
+          intendedScheduledForUtc: future1,
+          intendedTimezone: "UTC",
+        });
       const schedRes3 = await agentA
         .post("/api/v1/schedules")
         .set("x-csrf-token", csrfA)
@@ -394,7 +471,7 @@ describe.skipIf(!testDbUrl)(
       expect(completedItem.publicationId).toBeTruthy();
       expect(calCompleted.body.publishedCount).toBe(1);
 
-      // Failed execution path when provider throws / fails
+      // Failed execution path when provider fails
       const draftFail = await agentA
         .post("/api/v1/drafts")
         .set("x-csrf-token", csrfA)
@@ -402,7 +479,12 @@ describe.skipIf(!testDbUrl)(
       const appFail = await agentA
         .post(`/api/v1/drafts/${draftFail.body.draft.id}/approvals`)
         .set("x-csrf-token", csrfA)
-        .send({ draftVersionId: draftFail.body.draft.currentVersionId, confirmExactContent: true });
+        .send({
+          draftVersionId: draftFail.body.draft.currentVersionId,
+          confirmExactContent: true,
+          intendedScheduledForUtc: future1,
+          intendedTimezone: "UTC",
+        });
       const schedFail = await agentA
         .post("/api/v1/schedules")
         .set("x-csrf-token", csrfA)
@@ -430,7 +512,7 @@ describe.skipIf(!testDbUrl)(
       expect(failedItem.status).toBe("FAILED");
       expect(failedItem.lastErrorMessage).toBe("Upstream 500");
 
-      // Exception catch branch in processDueSchedules when linked account is disconnected
+      // Exception catch branch in processDueSchedules when provider rejects
       const draftErr = await agentA
         .post("/api/v1/drafts")
         .set("x-csrf-token", csrfA)
@@ -438,7 +520,12 @@ describe.skipIf(!testDbUrl)(
       const appErr = await agentA
         .post(`/api/v1/drafts/${draftErr.body.draft.id}/approvals`)
         .set("x-csrf-token", csrfA)
-        .send({ draftVersionId: draftErr.body.draft.currentVersionId, confirmExactContent: true });
+        .send({
+          draftVersionId: draftErr.body.draft.currentVersionId,
+          confirmExactContent: true,
+          intendedScheduledForUtc: future1,
+          intendedTimezone: "UTC",
+        });
       const schedErr = await agentA
         .post("/api/v1/schedules")
         .set("x-csrf-token", csrfA)
@@ -452,7 +539,7 @@ describe.skipIf(!testDbUrl)(
       expect(errItem.status).toBe("FAILED");
       expect(errItem.lastErrorMessage).toContain("Unexpected error during provider transmission");
 
-      // Exception catch branch in processDueSchedules when publishingService throws directly
+      // Exception catch branch + lease crash recovery + disconnect auto-cancellation
       const draftThrow = await agentA.post("/api/v1/drafts").set("x-csrf-token", csrfA).send({
         linkedAccountId: accountIdA,
         text: "Orchestrator throw check",
@@ -464,6 +551,8 @@ describe.skipIf(!testDbUrl)(
         .send({
           draftVersionId: draftThrow.body.draft.currentVersionId,
           confirmExactContent: true,
+          intendedScheduledForUtc: future1,
+          intendedTimezone: "UTC",
         });
       const schedThrow = await agentA
         .post("/api/v1/schedules")
@@ -479,6 +568,52 @@ describe.skipIf(!testDbUrl)(
       );
       expect(throwItem.status).toBe("FAILED");
       expect(throwItem.lastErrorMessage).toContain("Simulated orchestrator crash");
+
+      // Stale lease reconciliation recovers crashed PROCESSING job
+      const appLease = await agentA
+        .post(`/api/v1/drafts/${draftThrow.body.draft.id}/approvals`)
+        .set("x-csrf-token", csrfA)
+        .send({
+          draftVersionId: draftThrow.body.draft.currentVersionId,
+          confirmExactContent: true,
+          intendedScheduledForUtc: future2,
+          intendedTimezone: "UTC",
+        });
+      const schedLease = await agentA
+        .post("/api/v1/schedules")
+        .set("x-csrf-token", csrfA)
+        .send({ approvalId: appLease.body.approval.id, scheduledForUtc: future2, timezone: "UTC" });
+      await db.prisma!.scheduledPublication.update({
+        where: { id: schedLease.body.schedule.id },
+        data: { status: "PROCESSING", leaseExpiresAt: new Date(Date.now() - 10_000) },
+      });
+      const recovered = await appInstance.schedulingService.reconcileStaleSchedules();
+      expect(recovered).toBeGreaterThanOrEqual(1);
+
+      // Disconnecting LinkedIn account auto-cancels pending SCHEDULED items
+      const appDisconn = await agentA
+        .post(`/api/v1/drafts/${draftThrow.body.draft.id}/approvals`)
+        .set("x-csrf-token", csrfA)
+        .send({
+          draftVersionId: draftThrow.body.draft.currentVersionId,
+          confirmExactContent: true,
+          intendedScheduledForUtc: future2,
+          intendedTimezone: "UTC",
+        });
+      const schedDisconn = await agentA.post("/api/v1/schedules").set("x-csrf-token", csrfA).send({
+        approvalId: appDisconn.body.approval.id,
+        scheduledForUtc: future2,
+        timezone: "UTC",
+      });
+      const disconnRes = await agentA
+        .delete(`/api/v1/linkedin/accounts/${accountIdA}`)
+        .set("x-csrf-token", csrfA);
+      expect(disconnRes.status).toBe(200);
+      const calAfterDisconn = await agentA.get("/api/v1/schedules/calendar");
+      const disconnItem = calAfterDisconn.body.schedules.find(
+        (s: { id: string }) => s.id === schedDisconn.body.schedule.id,
+      );
+      expect(disconnItem.status).toBe("CANCELLED");
     });
 
     it("supports mocked media upload pipeline, blocks live media in test mode, and exposes Phase 6 MCP tools", async () => {
@@ -693,16 +828,82 @@ describe.skipIf(!testDbUrl)(
       }
 
       // Token WITH schedule:manage
-      const draftMcpRes = await agentA
-        .post("/api/v1/drafts")
+      const t1 = new Date(Date.now() + 60 * 60_000).toISOString();
+      const t2 = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+
+      // Draft attachment with mediaAssetId & media-aware preview
+      const draftMcpRes = await agentA.post("/api/v1/drafts").set("x-csrf-token", csrfA).send({
+        linkedAccountId: accountIdA,
+        text: "MCP scheduled post with media",
+        visibility: "PUBLIC",
+        mediaAssetId: initImg.body.asset.id,
+      });
+      expect(draftMcpRes.status).toBe(201);
+      expect(draftMcpRes.body.draft.currentVersion.mediaAssetId).toBe(initImg.body.asset.id);
+
+      const previewMediaRes = await agentA
+        .post(`/api/v1/drafts/${draftMcpRes.body.draft.id}/preview`)
         .set("x-csrf-token", csrfA)
-        .send({ linkedAccountId: accountIdA, text: "MCP scheduled post", visibility: "PUBLIC" });
+        .send({});
+      expect(previewMediaRes.status).toBe(200);
+      expect(previewMediaRes.body.preview.mediaAsset.id).toBe(initImg.body.asset.id);
+
+      // Attaching unowned/nonexistent media asset fails with 404
+      const badMediaAttach = await agentA.post("/api/v1/drafts").set("x-csrf-token", csrfA).send({
+        linkedAccountId: accountIdA,
+        text: "Invalid media attach",
+        visibility: "PUBLIC",
+        mediaAssetId: "99999999-9999-4999-8999-999999999999",
+      });
+      expect(badMediaAttach.status).toBe(404);
+
+      // Draft preview with INITIALIZED (not yet READY) media warns cleanly
+      const unreadyInit = await agentA
+        .post("/api/v1/media/initialize")
+        .set("x-csrf-token", csrfA)
+        .send({
+          linkedAccountId: accountIdA,
+          mediaType: "IMAGE",
+          mimeType: "image/png",
+          fileName: "pending-upload.png",
+          fileSizeBytes: 512,
+          sha256: sha,
+        });
+      const unreadyDraft = await agentA.post("/api/v1/drafts").set("x-csrf-token", csrfA).send({
+        linkedAccountId: accountIdA,
+        text: "Draft with unready media",
+        visibility: "PUBLIC",
+        mediaAssetId: unreadyInit.body.asset.id,
+      });
+      const unreadyPreview = await agentA
+        .post(`/api/v1/drafts/${unreadyDraft.body.draft.id}/preview`)
+        .set("x-csrf-token", csrfA)
+        .send({});
+      expect(unreadyPreview.status).toBe(200);
+      expect(
+        unreadyPreview.body.preview.validation.warnings.some((w: string) =>
+          w.includes("INITIALIZED"),
+        ),
+      ).toBe(true);
+
       const appMcpRes = await agentA
         .post(`/api/v1/drafts/${draftMcpRes.body.draft.id}/approvals`)
         .set("x-csrf-token", csrfA)
         .send({
           draftVersionId: draftMcpRes.body.draft.currentVersionId,
           confirmExactContent: true,
+          intendedScheduledForUtc: t1,
+          intendedTimezone: "UTC",
+        });
+
+      const appMcpResched = await agentA
+        .post(`/api/v1/drafts/${draftMcpRes.body.draft.id}/approvals`)
+        .set("x-csrf-token", csrfA)
+        .send({
+          draftVersionId: draftMcpRes.body.draft.currentVersionId,
+          confirmExactContent: true,
+          intendedScheduledForUtc: t2,
+          intendedTimezone: "Europe/London",
         });
 
       const tokenWithSched = await mintMcpToken(
@@ -714,9 +915,6 @@ describe.skipIf(!testDbUrl)(
       );
       const mcpSched = await connectMcp(tokenWithSched);
       try {
-        const t1 = new Date(Date.now() + 60 * 60_000).toISOString();
-        const t2 = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
-
         const schedTool = await mcpSched.callTool({
           name: "schedule_post",
           arguments: {
@@ -731,7 +929,12 @@ describe.skipIf(!testDbUrl)(
 
         const reschedTool = await mcpSched.callTool({
           name: "reschedule_post",
-          arguments: { scheduleId: sId, scheduledForUtc: t2, timezone: "Europe/London" },
+          arguments: {
+            scheduleId: sId,
+            approvalId: appMcpResched.body.approval.id,
+            scheduledForUtc: t2,
+            timezone: "Europe/London",
+          },
         });
         expect(reschedTool.isError).not.toBe(true);
 
@@ -755,6 +958,106 @@ describe.skipIf(!testDbUrl)(
       } finally {
         await mcpSched.close();
       }
+
+      // Abandoned media cleanup + Phase 5/7 config generator, metrics, webhook email & account deletion
+      const staleInit = await agentA
+        .post("/api/v1/media/initialize")
+        .set("x-csrf-token", csrfA)
+        .send({
+          linkedAccountId: accountIdA,
+          mediaType: "IMAGE",
+          mimeType: "image/png",
+          fileName: "abandoned.png",
+          fileSizeBytes: 512,
+          sha256: sha,
+        });
+      expect(staleInit.status).toBe(201);
+      await db.prisma!.mediaAsset.update({
+        where: { id: staleInit.body.asset.id },
+        data: { createdAt: new Date(Date.now() - 48 * 60 * 60_000) },
+      });
+      const cleaned = await appInstance.mediaService.cleanupAbandonedMedia();
+      expect(cleaned).toBeGreaterThanOrEqual(1);
+
+      const cfgRes = await request(appInstance.app)
+        .get("/api/v1/system/integrations/config")
+        .query({ client: "cursor", baseUrl: "http://127.0.0.1:4000" });
+      expect(cfgRes.status).toBe(200);
+      expect(cfgRes.body.targetFile).toBe(".cursor/mcp.json");
+
+      const badCfg = await request(appInstance.app)
+        .get("/api/v1/system/integrations/config")
+        .query({ client: "unknown-client" });
+      expect(badCfg.status).toBe(400);
+
+      const metricsRes = await request(appInstance.app).get("/api/v1/system/metrics");
+      expect(metricsRes.status).toBe(200);
+      expect(metricsRes.body.counters.mediaAssetsReady).toBeGreaterThanOrEqual(2);
+
+      // Metrics endpoint & createApproval pairing guard when DB is null or incomplete scheduling args
+      const badAppArgs = await agentA
+        .post(`/api/v1/drafts/${draftMcpRes.body.draft.id}/approvals`)
+        .set("x-csrf-token", csrfA)
+        .send({
+          draftVersionId: draftMcpRes.body.draft.currentVersionId,
+          confirmExactContent: true,
+          intendedScheduledForUtc: t1,
+        });
+      expect(badAppArgs.status).toBe(400);
+
+      const nullMetricsApp = createApp({
+        config: baseEnv(),
+        logger: createLogger({ level: "silent", nodeEnv: "test" }),
+        db: createDatabaseClient(undefined),
+      });
+      const nullMetricsRes = await request(nullMetricsApp.app).get("/api/v1/system/metrics");
+      expect(nullMetricsRes.status).toBe(200);
+      expect(nullMetricsRes.body.database.status).toBe("unavailable");
+      await nullMetricsApp.mcpRuntime.close();
+
+      const webhookFetch = vi.fn(async () => new Response("ok", { status: 202 }));
+      const webhookEmail = createEmailDeliveryAdapter("webhook", {
+        webhookUrl: "https://mailer.example.test/send",
+        webhookToken: "tok-test",
+        fetchImpl: webhookFetch as unknown as typeof fetch,
+      });
+      await webhookEmail.sendVerification("v@example.com", "verify-tok-123");
+      await webhookEmail.sendPasswordReset("v@example.com", "reset-tok-123");
+      expect(webhookFetch).toHaveBeenCalledTimes(2);
+
+      const failWebhook = createEmailDeliveryAdapter("webhook", {
+        webhookUrl: "https://mailer.example.test/fail",
+        fetchImpl: vi.fn(
+          async () => new Response("err", { status: 500 }),
+        ) as unknown as typeof fetch,
+      });
+      await expect(failWebhook.sendVerification("v@example.com", "tok")).rejects.toThrow(
+        /HTTP 500/,
+      );
+      await expect(
+        createEmailDeliveryAdapter("webhook").sendVerification("v@example.com", "tok"),
+      ).rejects.toThrow(/EMAIL_WEBHOOK_URL/);
+
+      // Account deletion test (wrong password -> 401; right password -> 200 & session revoked)
+      const delPass = randomBytes(16).toString("hex");
+      const delAgent = request.agent(appInstance.app);
+      const delReg = await delAgent.post("/api/v1/auth/register").send({
+        email: `${testPrefix}-del@example.com`,
+        password: delPass,
+        displayName: "Delete Me",
+      });
+      const delBad = await delAgent
+        .delete("/api/v1/auth/account")
+        .set("x-csrf-token", delReg.body.csrfToken)
+        .send({ password: "wrong-password" });
+      expect(delBad.status).toBe(401);
+
+      const delOk = await delAgent
+        .delete("/api/v1/auth/account")
+        .set("x-csrf-token", delReg.body.csrfToken)
+        .send({ password: delPass });
+      expect(delOk.status).toBe(200);
+      expect((await delAgent.get("/api/v1/auth/me")).status).toBe(401);
     });
   },
 );

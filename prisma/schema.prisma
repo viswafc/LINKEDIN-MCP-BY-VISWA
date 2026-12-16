@@ -367,19 +367,21 @@ model PostDraft {
   @@map("post_drafts")
 }
 
-/// Immutable snapshot of a draft's text and visibility.
+/// Immutable snapshot of a draft's text, visibility, and optional attached media asset.
 model PostDraftVersion {
   id              String         @id @default(uuid()) @db.Uuid
   draftId         String         @map("draft_id") @db.Uuid
   versionNumber   Int            @map("version_number")
   text            String         @db.Text
   visibility      PostVisibility @default(PUBLIC)
+  mediaAssetId    String?        @map("media_asset_id") @db.Uuid
   contentHash     String         @map("content_hash") @db.Char(64)
   createdByUserId String         @map("created_by_user_id") @db.Uuid
   createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
 
   draft        PostDraft             @relation(fields: [draftId], references: [id], onDelete: Cascade)
   createdBy    User                  @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  mediaAsset   MediaAsset?           @relation(fields: [mediaAssetId], references: [id], onDelete: SetNull)
   approvals    PublicationApproval[]
   publications Publication[]
 
@@ -397,8 +399,10 @@ model PublicationApproval {
   draftVersionId      String         @map("draft_version_id") @db.Uuid
   approvedContentHash String         @map("approved_content_hash") @db.Char(64)
   approvedOperation   String         @map("approved_operation") @db.VarChar(64)
-  approvedVisibility  PostVisibility @map("approved_visibility")
-  status              ApprovalStatus @default(PENDING)
+  approvedVisibility      PostVisibility @map("approved_visibility")
+  intendedScheduledForUtc DateTime?      @map("intended_scheduled_for_utc") @db.Timestamptz(6)
+  intendedTimezone        String?        @map("intended_timezone") @db.VarChar(64)
+  status                  ApprovalStatus @default(PENDING)
   approvedAt          DateTime       @map("approved_at") @db.Timestamptz(6)
   expiresAt           DateTime       @map("expires_at") @db.Timestamptz(6)
   consumedAt          DateTime?      @map("consumed_at") @db.Timestamptz(6)
@@ -498,6 +502,7 @@ model ScheduledPublication {
   timezone         String         @db.VarChar(64)
   status           ScheduleStatus @default(SCHEDULED)
   publicationId    String?        @map("publication_id") @db.Uuid
+  leaseExpiresAt   DateTime?      @map("lease_expires_at") @db.Timestamptz(6)
   lastErrorMessage String?        @map("last_error_message") @db.VarChar(500)
   createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -508,6 +513,7 @@ model ScheduledPublication {
   draft         PostDraft     @relation(fields: [draftId], references: [id], onDelete: Cascade)
 
   @@index([status, scheduledForUtc])
+  @@index([status, leaseExpiresAt])
   @@index([ownerUserId, scheduledForUtc])
   @@map("scheduled_publications")
 }
@@ -527,9 +533,11 @@ model MediaAsset {
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  ownerUser     User          @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  linkedAccount LinkedAccount @relation(fields: [linkedAccountId], references: [id], onDelete: Restrict)
+  ownerUser     User               @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  linkedAccount LinkedAccount      @relation(fields: [linkedAccountId], references: [id], onDelete: Restrict)
+  draftVersions PostDraftVersion[]
 
   @@index([ownerUserId, createdAt(sort: Desc)])
+  @@index([status, createdAt])
   @@map("media_assets")
 }

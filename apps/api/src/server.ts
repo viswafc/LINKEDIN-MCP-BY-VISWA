@@ -13,7 +13,11 @@ const config = parseEnv(process.env);
 const logger = createLogger({ level: config.LOG_LEVEL, nodeEnv: config.NODE_ENV });
 const db = createDatabaseClient(config.effectiveDatabaseUrl);
 
-const { app, mcpRuntime, publishingService } = createApp({ config, logger, db });
+const { app, mcpRuntime, publishingService, schedulingService, mediaService } = createApp({
+  config,
+  logger,
+  db,
+});
 
 if (db.prisma) {
   void publishingService
@@ -26,6 +30,41 @@ if (db.prisma) {
     .catch((err) => {
       logger.error({ err: err instanceof Error ? err.message : String(err) }, "reconcile_error");
     });
+
+  void schedulingService
+    .reconcileStaleSchedules()
+    .then((count) => {
+      if (count > 0) {
+        logger.warn({ reconciledSchedules: count }, "stale_schedules_reconciled_on_startup");
+      }
+    })
+    .catch((err) => {
+      logger.error(
+        { err: err instanceof Error ? err.message : String(err) },
+        "schedule_reconcile_error",
+      );
+    });
+}
+
+let schedulerTimer: ReturnType<typeof setInterval> | null = null;
+if (db.prisma && config.NODE_ENV !== "test" && config.SCHEDULER_POLL_MS > 0) {
+  schedulerTimer = setInterval(() => {
+    void schedulingService
+      .processDueSchedules()
+      .then((processed) => {
+        if (processed > 0) {
+          logger.info({ processed }, "scheduled_jobs_processed");
+        }
+        return mediaService.cleanupAbandonedMedia();
+      })
+      .catch((err) => {
+        logger.error(
+          { err: err instanceof Error ? err.message : String(err) },
+          "scheduler_worker_tick_error",
+        );
+      });
+  }, config.SCHEDULER_POLL_MS);
+  schedulerTimer.unref();
 }
 
 const server = app.listen(config.PORT, config.HOST, () => {
@@ -35,6 +74,7 @@ const server = app.listen(config.PORT, config.HOST, () => {
       port: config.PORT,
       env: config.NODE_ENV,
       mcpEnabled: config.MCP_ENABLED,
+      schedulerPollMs: config.SCHEDULER_POLL_MS,
     },
     "server_started",
   );
@@ -46,6 +86,11 @@ async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, "shutdown_initiated");
+
+  if (schedulerTimer) {
+    clearInterval(schedulerTimer);
+    schedulerTimer = null;
+  }
 
   await new Promise<void>((resolve) => {
     server.close((err) => {

@@ -23,6 +23,8 @@ function toApprovalSummary(a: PublicationApproval): ApprovalSummaryDto {
     approvedContentHash: a.approvedContentHash,
     approvedOperation: a.approvedOperation,
     approvedVisibility: a.approvedVisibility,
+    intendedScheduledForUtc: a.intendedScheduledForUtc?.toISOString() ?? null,
+    intendedTimezone: a.intendedTimezone ?? null,
     status: effectiveApprovalStatus(a),
     approvedAt: a.approvedAt.toISOString(),
     expiresAt: a.expiresAt.toISOString(),
@@ -54,9 +56,43 @@ export function createApprovalService(deps: {
       userId: string;
       draftId: string;
       draftVersionId: string;
+      intendedScheduledForUtc?: string;
+      intendedTimezone?: string;
       correlationId?: string;
     }): Promise<ApprovalSummaryDto> {
       const db = requireDb();
+
+      if (
+        (input.intendedScheduledForUtc && !input.intendedTimezone) ||
+        (!input.intendedScheduledForUtc && input.intendedTimezone)
+      ) {
+        throw new AppError({
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: "intendedScheduledForUtc and intendedTimezone must both be provided together",
+        });
+      }
+
+      let scheduledDate: Date | null = null;
+      if (input.intendedScheduledForUtc && input.intendedTimezone) {
+        try {
+          Intl.DateTimeFormat(undefined, { timeZone: input.intendedTimezone });
+        } catch {
+          throw new AppError({
+            statusCode: 400,
+            code: "VALIDATION_ERROR",
+            message: "Invalid IANA time zone identifier",
+          });
+        }
+        scheduledDate = new Date(input.intendedScheduledForUtc);
+        if (Number.isNaN(scheduledDate.getTime()) || scheduledDate.getTime() <= Date.now()) {
+          throw new AppError({
+            statusCode: 400,
+            code: "VALIDATION_ERROR",
+            message: "intendedScheduledForUtc must be a valid future ISO timestamp",
+          });
+        }
+      }
 
       const draft = await db.postDraft.findFirst({
         where: { id: input.draftId, ownerUserId: input.userId },
@@ -130,11 +166,20 @@ export function createApprovalService(deps: {
         draftVersionId: version.id,
         text: version.text,
         visibility: version.visibility,
+        ...(version.mediaAssetId ? { mediaAssetId: version.mediaAssetId } : {}),
+        ...(scheduledDate && input.intendedTimezone
+          ? {
+              intendedScheduledForUtc: scheduledDate.toISOString(),
+              intendedTimezone: input.intendedTimezone,
+            }
+          : {}),
       });
       const intentHash = computeIntentHash(intent);
 
       const now = new Date();
-      const expiresAt = new Date(now.getTime() + config.PUBLICATION_APPROVAL_TTL_SECONDS * 1000);
+      const expiresAt = scheduledDate
+        ? new Date(scheduledDate.getTime() + 15 * 60_000)
+        : new Date(now.getTime() + config.PUBLICATION_APPROVAL_TTL_SECONDS * 1000);
 
       const approval = await db.publicationApproval.create({
         data: {
@@ -145,6 +190,8 @@ export function createApprovalService(deps: {
           approvedContentHash: intentHash,
           approvedOperation: intent.operation,
           approvedVisibility: version.visibility,
+          intendedScheduledForUtc: scheduledDate,
+          intendedTimezone: input.intendedTimezone ?? null,
           status: "PENDING",
           approvedAt: now,
           expiresAt,

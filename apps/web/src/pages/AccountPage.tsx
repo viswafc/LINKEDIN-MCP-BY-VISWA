@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { LinkedAccountSummary, UserProfile } from "@linkedin-mcp/shared";
 import { StatusBadge } from "../components/StatusBadge.js";
 import {
+  deleteUserAccount,
   disconnectLinkedInAccount,
   initiateLinkedInConnect,
   listLinkedInAccounts,
@@ -25,6 +26,8 @@ export function AccountPage({ user, csrfToken, oauthConfigured, onLoggedOut }: A
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(null);
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -255,6 +258,59 @@ export function AccountPage({ user, csrfToken, oauthConfigured, onLoggedOut }: A
               </li>
             ))}
           </ul>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-rose-200 bg-white p-6 shadow-xs">
+        <h2 className="text-base font-semibold text-rose-900">Data Deletion &amp; Retention</h2>
+        <p className="mt-1 text-xs text-slate-600">
+          Permanently remove your local account, sessions, drafts, media metadata, schedules, and
+          encrypted LinkedIn credentials.
+        </p>
+        {!showDeleteAccount ? (
+          <button
+            type="button"
+            onClick={() => setShowDeleteAccount(true)}
+            className="mt-3 rounded-md border border-rose-300 px-3 py-1.5 text-xs font-medium text-rose-700"
+          >
+            Delete Local Account
+          </button>
+        ) : (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              type="password"
+              aria-label="Confirm password to delete account"
+              value={deletePassword}
+              onChange={(e) => setDeletePassword(e.target.value)}
+              placeholder="Enter password to confirm"
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                setError(null);
+                try {
+                  await deleteUserAccount(deletePassword, csrfToken);
+                  onLoggedOut();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Failed to delete account");
+                }
+              }}
+              className="rounded-md bg-rose-700 px-3 py-1.5 text-xs font-medium text-white"
+            >
+              Confirm Permanent Deletion
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowDeleteAccount(false);
+                setDeletePassword("");
+              }}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-700"
+            >
+              Cancel
+            </button>
+          </div>
         )}
       </section>
     </div>

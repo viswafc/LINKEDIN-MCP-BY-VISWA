@@ -250,6 +250,13 @@ export function createPublishingService(deps: {
             draftVersionId: approval.draftVersionId,
             text: approval.draftVersion.text,
             visibility: approval.draftVersion.visibility,
+            ...(approval.draftVersion.mediaAssetId
+              ? { mediaAssetId: approval.draftVersion.mediaAssetId }
+              : {}),
+            ...(approval.intendedScheduledForUtc
+              ? { intendedScheduledForUtc: approval.intendedScheduledForUtc.toISOString() }
+              : {}),
+            ...(approval.intendedTimezone ? { intendedTimezone: approval.intendedTimezone } : {}),
           });
           const intentHash = computeIntentHash(intent);
           if (intentHash !== approval.approvedContentHash) {

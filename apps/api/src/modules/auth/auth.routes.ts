@@ -139,5 +139,17 @@ export function createAuthRouter(authService: AuthService, config: AppConfig): R
     res.status(200).json({ status: "password_reset" });
   });
 
+  router.delete(
+    "/account",
+    requireSession(authService),
+    requireCsrf,
+    async (req: Request, res: Response) => {
+      const { password } = z.object({ password: z.string().min(1).max(256) }).parse(req.body);
+      await authService.deleteAccount(req.authSession!.userId, password, req.correlationId);
+      clearSessionCookie(res, config);
+      res.status(200).json({ status: "deleted" });
+    },
+  );
+
   return router;
 }

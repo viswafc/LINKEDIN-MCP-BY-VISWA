@@ -3,7 +3,7 @@ import type { PostVisibility } from "@linkedin-mcp/shared";
 
 export interface CanonicalPublicationIntent {
   canonicalizationVersion: "1.0";
-  operation: "PUBLISH_PERSONAL_TEXT_POST";
+  operation: "PUBLISH_PERSONAL_TEXT_POST" | "SCHEDULE_PERSONAL_POST";
   ownerUserId: string;
   linkedAccountId: string;
   providerAuthorUrn: string;
@@ -12,6 +12,9 @@ export interface CanonicalPublicationIntent {
   text: string;
   visibility: PostVisibility;
   feedDistribution: "MAIN_FEED";
+  mediaAssetId?: string | null;
+  intendedScheduledForUtc?: string | null;
+  intendedTimezone?: string | null;
 }
 
 export function toPersonAuthorUrn(providerSubject: string): string {
@@ -35,8 +38,18 @@ export function deterministicStringify(value: unknown): string {
     .join(",")}}`;
 }
 
-export function computeContentHash(text: string, visibility: PostVisibility): string {
-  return createHash("sha256").update(deterministicStringify({ text, visibility })).digest("hex");
+export function computeContentHash(
+  text: string,
+  visibility: PostVisibility,
+  mediaAssetId?: string | null,
+): string {
+  return createHash("sha256")
+    .update(
+      deterministicStringify(
+        mediaAssetId ? { text, visibility, mediaAssetId } : { text, visibility },
+      ),
+    )
+    .digest("hex");
 }
 
 export function buildCanonicalIntent(params: {
@@ -47,10 +60,14 @@ export function buildCanonicalIntent(params: {
   draftVersionId: string;
   text: string;
   visibility: PostVisibility;
+  mediaAssetId?: string | null;
+  intendedScheduledForUtc?: string | null;
+  intendedTimezone?: string | null;
 }): CanonicalPublicationIntent {
+  const isScheduled = Boolean(params.intendedScheduledForUtc);
   return {
     canonicalizationVersion: "1.0",
-    operation: "PUBLISH_PERSONAL_TEXT_POST",
+    operation: isScheduled ? "SCHEDULE_PERSONAL_POST" : "PUBLISH_PERSONAL_TEXT_POST",
     ownerUserId: params.ownerUserId,
     linkedAccountId: params.linkedAccountId,
     providerAuthorUrn: toPersonAuthorUrn(params.providerSubject),
@@ -59,6 +76,11 @@ export function buildCanonicalIntent(params: {
     text: params.text,
     visibility: params.visibility,
     feedDistribution: "MAIN_FEED",
+    ...(params.mediaAssetId ? { mediaAssetId: params.mediaAssetId } : {}),
+    ...(params.intendedScheduledForUtc
+      ? { intendedScheduledForUtc: params.intendedScheduledForUtc }
+      : {}),
+    ...(params.intendedTimezone ? { intendedTimezone: params.intendedTimezone } : {}),
   };
 }
 

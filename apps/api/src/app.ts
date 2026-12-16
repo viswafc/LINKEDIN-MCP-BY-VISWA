@@ -160,7 +160,11 @@ export function createApp(options: {
 
   const audit = createAuditService(db.prisma);
   const emailAdapter =
-    options.emailAdapter ?? createEmailDeliveryAdapter(config.EMAIL_DELIVERY_MODE);
+    options.emailAdapter ??
+    createEmailDeliveryAdapter(config.EMAIL_DELIVERY_MODE, {
+      webhookUrl: config.EMAIL_WEBHOOK_URL,
+      webhookToken: config.EMAIL_WEBHOOK_TOKEN,
+    });
   const vault = createCredentialVault({
     keyBase64: config.CREDENTIAL_ENCRYPTION_KEY,
     keyVersion: config.CREDENTIAL_ENCRYPTION_KEY_VERSION,
@@ -211,7 +215,7 @@ export function createApp(options: {
 
   // Infrastructure, Auth, LinkedIn OAuth & OAuth 2.1 Discovery/Endpoints
   app.use("/health", createHealthRouter(db));
-  app.use("/api/v1/system", createSystemRouter(config));
+  app.use("/api/v1/system", createSystemRouter(config, db));
   app.get("/api/v1/openapi.json", (_req, res) => {
     res.status(200).json(buildOpenApiDocument(config));
   });

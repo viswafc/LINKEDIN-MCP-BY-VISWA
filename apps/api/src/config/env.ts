@@ -47,7 +47,10 @@ const envSchema = z
     JWT_SIGNING_SECRET: optionalNonEmpty,
     CREDENTIAL_ENCRYPTION_KEY: optionalNonEmpty,
     CREDENTIAL_ENCRYPTION_KEY_VERSION: z.coerce.number().int().positive().default(1),
-    EMAIL_DELIVERY_MODE: z.enum(["disabled", "memory"]).default("disabled"),
+    EMAIL_DELIVERY_MODE: z.enum(["disabled", "memory", "webhook"]).default("disabled"),
+    EMAIL_WEBHOOK_URL: optionalNonEmpty,
+    EMAIL_WEBHOOK_TOKEN: optionalNonEmpty,
+    SCHEDULER_POLL_MS: z.coerce.number().int().min(0).max(3_600_000).default(30_000),
 
     // Phase 2: LinkedIn OAuth 2.0 / OIDC (optional in dev/test)
     LINKEDIN_CLIENT_ID: optionalNonEmpty,
@@ -115,6 +118,13 @@ const envSchema = z
           code: z.ZodIssueCode.custom,
           path: ["EMAIL_DELIVERY_MODE"],
           message: "In-memory test email delivery adapter is forbidden in production",
+        });
+      }
+      if (data.EMAIL_DELIVERY_MODE === "webhook" && !data.EMAIL_WEBHOOK_URL) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["EMAIL_WEBHOOK_URL"],
+          message: "EMAIL_WEBHOOK_URL is required when EMAIL_DELIVERY_MODE=webhook",
         });
       }
       if (data.CORS_ALLOWED_ORIGINS.includes("*")) {

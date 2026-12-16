@@ -45,6 +45,7 @@ export function createSchedulingRouter(
     const schedule = await schedulingService.reschedulePost({
       userId: req.authSession!.userId,
       scheduleId,
+      approvalId: body.approvalId,
       scheduledForUtc: body.scheduledForUtc,
       timezone: body.timezone,
       ...(req.correlationId ? { correlationId: req.correlationId } : {}),

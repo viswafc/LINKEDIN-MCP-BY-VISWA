@@ -2,9 +2,12 @@ import type {
   ApprovalSummaryDto,
   DraftSummaryDto,
   DraftVersionDto,
+  MediaAssetSummaryDto,
+  MediaType,
   PostVisibility,
   PreviewResponseDto,
   PublicationSummaryDto,
+  ScheduledPublicationSummaryDto,
 } from "@linkedin-mcp/shared";
 
 async function readErrorMessage(res: Response): Promise<string> {
@@ -26,7 +29,12 @@ export async function listDrafts(status?: "ACTIVE" | "ARCHIVED"): Promise<DraftS
 
 export async function createDraft(
   csrfToken: string,
-  input: { linkedAccountId: string; text: string; visibility: PostVisibility },
+  input: {
+    linkedAccountId: string;
+    text: string;
+    visibility: PostVisibility;
+    mediaAssetId?: string | null;
+  },
 ): Promise<DraftSummaryDto> {
   const res = await fetch("/api/v1/drafts", {
     method: "POST",
@@ -46,6 +54,7 @@ export async function updateDraft(
     linkedAccountId?: string;
     text?: string;
     visibility?: PostVisibility;
+    mediaAssetId?: string | null;
     expectedVersionCount: number;
   },
 ): Promise<DraftSummaryDto> {
@@ -117,12 +126,17 @@ export async function createApproval(
   csrfToken: string,
   draftId: string,
   draftVersionId: string,
+  schedule?: { intendedScheduledForUtc: string; intendedTimezone: string },
 ): Promise<ApprovalSummaryDto> {
   const res = await fetch(`/api/v1/drafts/${draftId}/approvals`, {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json", "x-csrf-token": csrfToken },
-    body: JSON.stringify({ draftVersionId, confirmExactContent: true }),
+    body: JSON.stringify({
+      draftVersionId,
+      confirmExactContent: true,
+      ...(schedule ? schedule : {}),
+    }),
   });
   if (!res.ok) throw new Error(await readErrorMessage(res));
   const json = (await res.json()) as { approval: ApprovalSummaryDto };
@@ -164,4 +178,106 @@ export async function listPublications(): Promise<PublicationSummaryDto[]> {
   if (!res.ok) throw new Error(await readErrorMessage(res));
   const json = (await res.json()) as { publications: PublicationSummaryDto[] };
   return json.publications;
+}
+
+export async function getContentCalendar(options?: {
+  from?: string;
+  to?: string;
+}): Promise<{ schedules: ScheduledPublicationSummaryDto[]; publishedCount: number }> {
+  const params = new URLSearchParams();
+  if (options?.from) params.set("from", options.from);
+  if (options?.to) params.set("to", options.to);
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  const res = await fetch(`/api/v1/schedules/calendar${qs}`, { credentials: "include" });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  return (await res.json()) as {
+    schedules: ScheduledPublicationSummaryDto[];
+    publishedCount: number;
+  };
+}
+
+export async function schedulePost(
+  csrfToken: string,
+  input: { approvalId: string; scheduledForUtc: string; timezone: string },
+): Promise<ScheduledPublicationSummaryDto> {
+  const res = await fetch("/api/v1/schedules", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "x-csrf-token": csrfToken },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  const json = (await res.json()) as { schedule: ScheduledPublicationSummaryDto };
+  return json.schedule;
+}
+
+export async function reschedulePost(
+  csrfToken: string,
+  scheduleId: string,
+  input: { approvalId: string; scheduledForUtc: string; timezone: string },
+): Promise<ScheduledPublicationSummaryDto> {
+  const res = await fetch(`/api/v1/schedules/${scheduleId}`, {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "x-csrf-token": csrfToken },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  const json = (await res.json()) as { schedule: ScheduledPublicationSummaryDto };
+  return json.schedule;
+}
+
+export async function cancelSchedule(
+  csrfToken: string,
+  scheduleId: string,
+): Promise<ScheduledPublicationSummaryDto> {
+  const res = await fetch(`/api/v1/schedules/${scheduleId}/cancel`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "x-csrf-token": csrfToken },
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  const json = (await res.json()) as { schedule: ScheduledPublicationSummaryDto };
+  return json.schedule;
+}
+
+export async function listMediaAssets(): Promise<MediaAssetSummaryDto[]> {
+  const res = await fetch("/api/v1/media", { credentials: "include" });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  const json = (await res.json()) as { media: MediaAssetSummaryDto[] };
+  return json.media;
+}
+
+export async function initializeMediaUpload(
+  csrfToken: string,
+  input: {
+    linkedAccountId: string;
+    mediaType: MediaType;
+    mimeType: string;
+    fileName: string;
+    fileSizeBytes: number;
+    sha256: string;
+  },
+): Promise<{ asset: MediaAssetSummaryDto; uploadUrl: string }> {
+  const res = await fetch("/api/v1/media/initialize", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "x-csrf-token": csrfToken },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  return (await res.json()) as { asset: MediaAssetSummaryDto; uploadUrl: string };
+}
+
+export async function completeMediaUpload(
+  csrfToken: string,
+  mediaId: string,
+): Promise<{ asset: MediaAssetSummaryDto }> {
+  const res = await fetch(`/api/v1/media/${mediaId}/complete`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "x-csrf-token": csrfToken },
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  return (await res.json()) as { asset: MediaAssetSummaryDto };
 }
