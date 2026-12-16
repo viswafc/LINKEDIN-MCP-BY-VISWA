@@ -43,14 +43,15 @@ describe("Security Helpers & Error Handler", () => {
     const audit = createAuditService(null);
     const emailAdapter = createEmailDeliveryAdapter("disabled");
     const authService = createAuthService({ prisma: null, config, audit, emailAdapter });
+    const vault = createCredentialVault({ keyBase64: undefined, keyVersion: 1 });
     const linkedInService = createLinkedInService({
       prisma: null,
       config,
-      vault: createCredentialVault({ keyBase64: undefined, keyVersion: 1 }),
+      vault,
       provider: createLinkedInProviderAdapter(),
       audit,
     });
-    const oauth21Service = createOAuth21Service({ prisma: null, config, audit });
+    const oauth21Service = createOAuth21Service({ prisma: null, config, vault, audit });
 
     await expect(authService.authenticateSession("tok")).rejects.toThrow(
       /Database is not configured/,
@@ -70,6 +71,7 @@ describe("Security Helpers & Error Handler", () => {
     const oauth21Service = createOAuth21Service({
       prisma: {} as never,
       config,
+      vault: createCredentialVault({ keyBase64: undefined, keyVersion: 1 }),
       audit,
     });
     await expect(

@@ -20,6 +20,9 @@ export function buildInteroperabilityCatalog(config: AppConfig): {
   oauthIssuer: string;
   protectedResourceMetadata: string;
   authorizationServerMetadata: string;
+  jwksUri: string;
+  revocationEndpoint: string;
+  signingAlgorithms: string[];
   openApiSpecUrl: string;
   platforms: ClientCompatibilityEntry[];
 } {
@@ -32,6 +35,9 @@ export function buildInteroperabilityCatalog(config: AppConfig): {
     oauthIssuer: issuer,
     protectedResourceMetadata: `${issuer}/.well-known/oauth-protected-resource/mcp`,
     authorizationServerMetadata: `${issuer}/.well-known/oauth-authorization-server`,
+    jwksUri: `${issuer}/.well-known/jwks.json`,
+    revocationEndpoint: `${issuer}/oauth/revoke`,
+    signingAlgorithms: [config.OAUTH_SIGNING_ALG],
     openApiSpecUrl,
     platforms: [
       {

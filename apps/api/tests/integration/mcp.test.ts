@@ -187,6 +187,7 @@ describe("MCP Streamable HTTP Foundation", () => {
     const { randomBytes } = await import("node:crypto");
     const config = parseEnv({
       NODE_ENV: "production",
+      APP_BASE_URL: "https://mcp.example.com",
       DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/prod",
       CORS_ALLOWED_ORIGINS: "https://app.example.com",
       SESSION_SECRET: "a".repeat(32),

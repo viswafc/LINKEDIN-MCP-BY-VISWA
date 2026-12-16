@@ -100,7 +100,8 @@ describe.skipIf(!testDbUrl)(
         TEST_DATABASE_URL: testDbUrl,
         SESSION_SECRET: randomBytes(32).toString("hex"),
         JWT_SIGNING_SECRET: randomBytes(32).toString("hex"),
-        CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+        CREDENTIAL_ENCRYPTION_KEY:
+          process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64"),
         LINKEDIN_CLIENT_ID: "cid",
         LINKEDIN_CLIENT_SECRET: "csec",
         LINKEDIN_LIVE_PUBLISH_ENABLED: "false",

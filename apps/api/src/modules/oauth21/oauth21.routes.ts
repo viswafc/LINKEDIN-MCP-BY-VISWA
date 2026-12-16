@@ -36,8 +36,15 @@ const TokenRequestSchema = z.discriminatedUnion("grant_type", [
     grant_type: z.literal("refresh_token"),
     refresh_token: z.string().min(1),
     client_id: z.string().min(1),
+    resource: z.string().url().optional(),
   }),
 ]);
+
+const RevokeTokenSchema = z.object({
+  token: z.string().min(1),
+  client_id: z.string().min(1),
+  token_type_hint: z.enum(["refresh_token", "access_token"]).optional(),
+});
 
 function escapeHtml(value: string): string {
   return value
@@ -78,10 +85,13 @@ export function createOAuth21Router(
         authorization_endpoint: `${issuer}/oauth/authorize`,
         token_endpoint: `${issuer}/oauth/token`,
         registration_endpoint: `${issuer}/oauth/register`,
+        revocation_endpoint: `${issuer}/oauth/revoke`,
+        jwks_uri: `${issuer}/.well-known/jwks.json`,
         response_types_supported: ["code"],
         grant_types_supported: ["authorization_code", "refresh_token"],
         code_challenge_methods_supported: ["S256"],
         token_endpoint_auth_methods_supported: ["none"],
+        revocation_endpoint_auth_methods_supported: ["none"],
         scopes_supported: supportedScopes,
       },
       resourceServerUrl: new URL(config.effectiveMcpResourceUrl),
@@ -89,6 +99,12 @@ export function createOAuth21Router(
       resourceName: "LINKEDIN MCP BY VISWA",
     }),
   );
+
+  router.get("/.well-known/jwks.json", async (_req: Request, res: Response) => {
+    const jwks = await oauth21Service.getJwks();
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).json(jwks);
+  });
 
   router.post("/oauth/register", dcrLimiter, async (req: Request, res: Response) => {
     const parsed = RegisterClientSchema.parse(req.body);
@@ -180,8 +196,20 @@ export function createOAuth21Router(
     const rotated = await oauth21Service.rotateRefreshToken({
       refreshToken: parsed.refresh_token,
       clientId: parsed.client_id,
+      ...(parsed.resource ? { resource: parsed.resource } : {}),
     });
     res.status(200).json(rotated);
+  });
+
+  router.post("/oauth/revoke", tokenLimiter, async (req: Request, res: Response) => {
+    const parsed = RevokeTokenSchema.parse(req.body);
+    await oauth21Service.revokeToken({
+      token: parsed.token,
+      clientId: parsed.client_id,
+      ...(parsed.token_type_hint ? { tokenTypeHint: parsed.token_type_hint } : {}),
+      ...(req.correlationId ? { correlationId: req.correlationId } : {}),
+    });
+    res.status(200).json({ status: "revoked" });
   });
 
   router.get(

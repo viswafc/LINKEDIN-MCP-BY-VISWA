@@ -7,8 +7,8 @@
 - **Project:** LINKEDIN MCP BY VISWA — _"Connect once. Manage through any compatible AI."_
 - **Owner:** VISWA AG (`viswafc`) | **License:** MIT (`LICENSE`)
 - **Repo:** `https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA.git`
-- **Current Branch:** `feat/phase-8-public-distribution` (stacked on `main` ← PR #3 ← #4 ← #5 ← #6 ← #7 ← #8)
-- **Current Milestone:** **Milestone 3.12 Live Publishing Verified & Merging Phases 3–8 into `main`** (`urn:li:share:7538906752449277952`; `LINKEDIN_LIVE_PUBLISH_ENABLED=false`)
+- **Current Branch:** `feat/production-authorization-upgrade` (branched from `main` @ `697d818`)
+- **Current Milestone:** **Production Authorization Upgrade Implemented & Verified** (`RS256`/`ES256` asymmetric JWKS + rotation + RFC 7009 revocation; `LINKEDIN_LIVE_PUBLISH_ENABLED=false`)
 
 ## 2. Live Environment & Verified Baseline
 
@@ -26,10 +26,12 @@
 - **Phase 7 (PR #7 @ `453ec8a`, CI PASS):** Production non-root `Dockerfile`, `docker-compose.prod.yml`, `deploy/nginx.conf`, `/system/metrics`, webhook email adapter, key-rotation & prod env tests (`Docker runtime NOT RUN`).
 - **Phase 8 (`feat/phase-8-public-distribution`):** `npm run setup`, `npm run doctor`, `CHANGELOG.md`, `PROJECT_STATUS.md`, `.github` templates, `docs/phase-8/`, Playwright + Axe browser E2E (`npm run test:e2e`), `FINAL_INTEGRATION_AUDIT.md`, `docs/qa/QA_MATRICES.md` (fixed WCAG 2.5.3 theme toggle & `datetime-local` UTC offset bug).
 
+- **Phase 4 (`feat/production-authorization-upgrade`):** Upgraded OAuth 2.1 AS to asymmetric `RS256`/`ES256` signing, AES-256-GCM encrypted `OAuthSigningKey` store, `/.well-known/jwks.json`, key rotation, RFC 7009 `/oauth/revoke`, strict redirect URI & production fail-closed checks.
+
 ## 4. Pending Owner Approvals & Next Action
 
-- **Owner Approval Required:** Milestone 3.12 single live LinkedIn text post test; merging stacked PRs (#3–#8) into `main`; future public HTTPS deploy & `v1.0.0` release.
-- **Next Action for Owner:** Follow [docs/qa/OWNER_VERIFICATION_GUIDE.md](docs/qa/OWNER_VERIFICATION_GUIDE.md) at `http://127.0.0.1:5173` (or inspect [FINAL_INTEGRATION_AUDIT.md](FINAL_INTEGRATION_AUDIT.md)), then approve **Milestone 3.12** or sequential PR merges (`#3 → #8`).
+- **Owner Approval Required:** Merging `feat/production-authorization-upgrade` PR into `main`; future Docker runtime check on Docker host, production email provider setup, and public HTTPS deploy & `v1.0.0` release.
+- **Next Action for Owner:** Review the `feat/production-authorization-upgrade` PR and merge into `main` when ready.
 
 ## 5. Key Commands
 

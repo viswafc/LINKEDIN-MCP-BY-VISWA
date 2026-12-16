@@ -1,8 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { OAuthTokenVerifier } from "@modelcontextprotocol/express";
 import { OAuthError, OAuthErrorCode, type AuthInfo } from "@modelcontextprotocol/server";
-import type { PrismaClient } from "@prisma/client";
-import { jwtVerify, SignJWT } from "jose";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import {
+  createLocalJWKSet,
+  exportJWK,
+  generateKeyPair,
+  importJWK,
+  jwtVerify,
+  SignJWT,
+  type JSONWebKeySet,
+  type JWK,
+} from "jose";
 import type { AppConfig } from "../../config/env.js";
 import { AppError } from "../../core/errors.js";
 import {
@@ -10,10 +19,11 @@ import {
   hashOpaqueToken,
   verifyPkceS256,
 } from "../../security/cryptoTokens.js";
+import type { CredentialVault, EncryptedPayload } from "../../security/credentialVault.js";
 import type { AuditService } from "../audit/audit.service.js";
 
-const ACCESS_TOKEN_TTL_SECONDS = 900; // 15 minutes
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 3_600_000; // 30 days
+const ALLOWED_ASYMMETRIC_ALGS = ["RS256", "ES256"] as const;
 const ALLOWED_MCP_SCOPES = new Set<string>([
   "account:read",
   "account:manage",
@@ -24,12 +34,77 @@ const ALLOWED_MCP_SCOPES = new Set<string>([
   "schedule:manage",
 ]);
 
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
+function serializeEncryptedPayload(payload: EncryptedPayload): string {
+  return JSON.stringify({
+    ciphertext: payload.ciphertext.toString("base64"),
+    iv: payload.iv.toString("base64"),
+    tag: payload.tag.toString("base64"),
+    keyVersion: payload.keyVersion,
+  });
+}
+
+function deserializeEncryptedPayload(raw: string): EncryptedPayload {
+  const parsed = JSON.parse(raw) as {
+    ciphertext: string;
+    iv: string;
+    tag: string;
+    keyVersion: number;
+  };
+  return {
+    ciphertext: Buffer.from(parsed.ciphertext, "base64"),
+    iv: Buffer.from(parsed.iv, "base64"),
+    tag: Buffer.from(parsed.tag, "base64"),
+    keyVersion: parsed.keyVersion,
+  };
+}
+
+function validateRedirectUri(uri: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    throw new AppError({
+      statusCode: 400,
+      code: "VALIDATION_ERROR",
+      message: "Invalid redirect URI format",
+    });
+  }
+  if (parsed.hash !== "" || parsed.username !== "" || parsed.password !== "") {
+    throw new AppError({
+      statusCode: 400,
+      code: "VALIDATION_ERROR",
+      message: "Redirect URIs must not contain fragments or embedded credentials",
+    });
+  }
+  if (
+    parsed.protocol !== "https:" &&
+    !(parsed.protocol === "http:" && isLoopbackHost(parsed.hostname))
+  ) {
+    throw new AppError({
+      statusCode: 400,
+      code: "VALIDATION_ERROR",
+      message:
+        "Redirect URIs must use HTTPS (or http://localhost / http://127.0.0.1 for local native clients)",
+    });
+  }
+}
+
 export function createOAuth21Service(deps: {
   prisma: PrismaClient | null;
   config: AppConfig;
+  vault: CredentialVault;
   audit: AuditService;
 }) {
-  const { prisma, config, audit } = deps;
+  const { prisma, config, vault, audit } = deps;
+  let cachedActiveKey: {
+    kid: string;
+    alg: "RS256" | "ES256";
+    privateKey: Awaited<ReturnType<typeof importJWK>>;
+  } | null = null;
 
   function requireDb(): PrismaClient {
     if (!prisma) {
@@ -42,16 +117,85 @@ export function createOAuth21Service(deps: {
     return prisma;
   }
 
-  function getSigningKey(): Uint8Array {
-    const secret = config.JWT_SIGNING_SECRET;
-    if (!secret || secret.length < 32) {
-      throw new AppError({
-        statusCode: 503,
-        code: "CONFIGURATION_UNAVAILABLE",
-        message: "JWT_SIGNING_SECRET is not configured",
+  async function generateEncryptedSigningKey(alg: "RS256" | "ES256") {
+    const { publicKey, privateKey } = await generateKeyPair(alg, {
+      extractable: true,
+      ...(alg === "RS256" ? { modulusLength: 2048 } : {}),
+    });
+    const exportedPublic = await exportJWK(publicKey);
+    const exportedPrivate = await exportJWK(privateKey);
+    const kid = `key_${generateOpaqueToken(12)}`;
+    const publicJwk: JWK = { ...exportedPublic, kid, use: "sig", alg };
+    const privateJwk: JWK = { ...exportedPrivate, kid, use: "sig", alg };
+    const encryptedPrivateKey = serializeEncryptedPayload(
+      vault.encrypt(JSON.stringify(privateJwk), `oauth_signing_key:${kid}`),
+    );
+    return { kid, alg, publicJwk, privateKey, encryptedPrivateKey };
+  }
+
+  async function ensureActiveSigningKey() {
+    const db = requireDb();
+    if (cachedActiveKey && cachedActiveKey.alg === config.OAUTH_SIGNING_ALG) {
+      return cachedActiveKey;
+    }
+
+    const existing = await db.oAuthSigningKey.findFirst({
+      where: { status: "ACTIVE", algorithm: config.OAUTH_SIGNING_ALG },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (existing) {
+      const decrypted = vault.decrypt(
+        deserializeEncryptedPayload(existing.encryptedPrivateKey),
+        `oauth_signing_key:${existing.kid}`,
+      );
+      const parsedJwk = JSON.parse(decrypted) as JWK;
+      const privateKey = await importJWK(parsedJwk, existing.algorithm);
+      cachedActiveKey = {
+        kid: existing.kid,
+        alg: existing.algorithm as "RS256" | "ES256",
+        privateKey,
+      };
+      return cachedActiveKey;
+    }
+
+    const generated = await generateEncryptedSigningKey(config.OAUTH_SIGNING_ALG);
+    const now = new Date();
+    const created = await db.oAuthSigningKey.create({
+      data: {
+        kid: generated.kid,
+        algorithm: generated.alg,
+        publicJwk: generated.publicJwk as unknown as Prisma.InputJsonValue,
+        encryptedPrivateKey: generated.encryptedPrivateKey,
+        keyVersion: config.CREDENTIAL_ENCRYPTION_KEY_VERSION,
+        status: "ACTIVE",
+        activatedAt: now,
+      },
+    });
+    cachedActiveKey = {
+      kid: created.kid,
+      alg: generated.alg,
+      privateKey: generated.privateKey,
+    };
+    return cachedActiveKey;
+  }
+
+  async function loadVerificationKeySet(): Promise<JSONWebKeySet> {
+    const db = requireDb();
+    let rows = await db.oAuthSigningKey.findMany({
+      where: { status: { in: ["ACTIVE", "VERIFY_ONLY"] } },
+      orderBy: { createdAt: "desc" },
+    });
+    if (rows.length === 0) {
+      await ensureActiveSigningKey();
+      rows = await db.oAuthSigningKey.findMany({
+        where: { status: { in: ["ACTIVE", "VERIFY_ONLY"] } },
+        orderBy: { createdAt: "desc" },
       });
     }
-    return new TextEncoder().encode(secret);
+    return {
+      keys: rows.map((row) => row.publicJwk as unknown as JWK),
+    };
   }
 
   async function signAccessToken(params: {
@@ -61,21 +205,22 @@ export function createOAuth21Service(deps: {
     scopes: string[];
     resource: string;
   }): Promise<{ accessToken: string; expiresAtSeconds: number }> {
+    const activeKey = await ensureActiveSigningKey();
     const nowSeconds = Math.floor(Date.now() / 1000);
-    const expiresAtSeconds = nowSeconds + ACCESS_TOKEN_TTL_SECONDS;
+    const expiresAtSeconds = nowSeconds + config.OAUTH_ACCESS_TOKEN_TTL_SECONDS;
     const accessToken = await new SignJWT({
       scope: params.scopes.join(" "),
       client_id: params.clientId,
       grant_id: params.grantId,
     })
-      .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setProtectedHeader({ alg: activeKey.alg, typ: "JWT", kid: activeKey.kid })
       .setIssuer(config.effectiveIssuerUrl)
       .setAudience(params.resource)
       .setSubject(params.userId)
       .setJti(randomUUID())
       .setIssuedAt(nowSeconds)
       .setExpirationTime(expiresAtSeconds)
-      .sign(getSigningKey());
+      .sign(activeKey.privateKey);
 
     return { accessToken, expiresAtSeconds };
   }
@@ -85,9 +230,15 @@ export function createOAuth21Service(deps: {
       const db = requireDb();
       let payload;
       try {
-        const verified = await jwtVerify(token, getSigningKey(), {
+        const jwks = await loadVerificationKeySet();
+        if (jwks.keys.length === 0) {
+          throw new Error("No verification keys");
+        }
+        const localJwks = createLocalJWKSet(jwks);
+        const verified = await jwtVerify(token, localJwks, {
           issuer: config.effectiveIssuerUrl,
           audience: config.effectiveMcpResourceUrl,
+          algorithms: [...ALLOWED_ASYMMETRIC_ALGS],
         });
         payload = verified.payload;
       } catch {
@@ -144,6 +295,67 @@ export function createOAuth21Service(deps: {
       return [...ALLOWED_MCP_SCOPES];
     },
 
+    async getJwks(): Promise<JSONWebKeySet> {
+      return loadVerificationKeySet();
+    },
+
+    async rotateSigningKey(options?: { retireVerifyOnly?: boolean; retireKids?: string[] }) {
+      const db = requireDb();
+      const generated = await generateEncryptedSigningKey(config.OAUTH_SIGNING_ALG);
+      const now = new Date();
+
+      const previousRotatedCount = await db.$transaction(async (tx) => {
+        if (options?.retireVerifyOnly) {
+          await tx.oAuthSigningKey.updateMany({
+            where: { status: "VERIFY_ONLY" },
+            data: { status: "RETIRED", expiresAt: now },
+          });
+        } else if (options?.retireKids && options.retireKids.length > 0) {
+          await tx.oAuthSigningKey.updateMany({
+            where: { kid: { in: options.retireKids }, status: { not: "RETIRED" } },
+            data: { status: "RETIRED", expiresAt: now },
+          });
+        }
+        const demoted = await tx.oAuthSigningKey.updateMany({
+          where: { status: "ACTIVE" },
+          data: { status: "VERIFY_ONLY", rotatedAt: now },
+        });
+        await tx.oAuthSigningKey.create({
+          data: {
+            kid: generated.kid,
+            algorithm: generated.alg,
+            publicJwk: generated.publicJwk as unknown as Prisma.InputJsonValue,
+            encryptedPrivateKey: generated.encryptedPrivateKey,
+            keyVersion: config.CREDENTIAL_ENCRYPTION_KEY_VERSION,
+            status: "ACTIVE",
+            activatedAt: now,
+          },
+        });
+        return demoted.count;
+      });
+
+      cachedActiveKey = {
+        kid: generated.kid,
+        alg: generated.alg,
+        privateKey: generated.privateKey,
+      };
+
+      await audit.record({
+        eventType: "OAUTH_SIGNING_KEY_ROTATED",
+        actorType: "SYSTEM",
+        targetResourceType: "oauth_signing_key",
+        targetResourceId: generated.kid,
+        outcome: "SUCCESS",
+        metadata: { algorithm: generated.alg, previousRotatedCount },
+      });
+
+      return {
+        kid: generated.kid,
+        algorithm: generated.alg,
+        previousRotatedCount,
+      };
+    },
+
     async validateAuthorizeRequest(input: {
       clientId: string;
       redirectUri: string;
@@ -195,19 +407,7 @@ export function createOAuth21Service(deps: {
     }) {
       const db = requireDb();
       for (const uri of input.redirectUris) {
-        const parsed = new URL(uri);
-        if (
-          parsed.protocol !== "https:" &&
-          parsed.hostname !== "localhost" &&
-          parsed.hostname !== "127.0.0.1"
-        ) {
-          throw new AppError({
-            statusCode: 400,
-            code: "VALIDATION_ERROR",
-            message:
-              "Redirect URIs must use HTTPS (or localhost/127.0.0.1 for local native clients)",
-          });
-        }
+        validateRedirectUri(uri);
       }
 
       const clientId = `mcp_${generateOpaqueToken(16)}`;
@@ -382,13 +582,13 @@ export function createOAuth21Service(deps: {
       return {
         access_token: accessToken,
         token_type: "Bearer",
-        expires_in: ACCESS_TOKEN_TTL_SECONDS,
+        expires_in: config.OAUTH_ACCESS_TOKEN_TTL_SECONDS,
         refresh_token: rawRefresh,
         scope: grant.scopes.join(" "),
       };
     },
 
-    async rotateRefreshToken(input: { refreshToken: string; clientId: string }) {
+    async rotateRefreshToken(input: { refreshToken: string; clientId: string; resource?: string }) {
       const db = requireDb();
       const tokenRecord = await db.refreshToken.findUnique({
         where: { tokenHash: hashOpaqueToken(input.refreshToken) },
@@ -424,7 +624,8 @@ export function createOAuth21Service(deps: {
         tokenRecord.rotatedAt !== null ||
         tokenRecord.expiresAt <= new Date() ||
         tokenRecord.grant.revokedAt !== null ||
-        tokenRecord.grant.clientId !== input.clientId
+        tokenRecord.grant.clientId !== input.clientId ||
+        (input.resource && input.resource !== tokenRecord.grant.resource)
       ) {
         throw new AppError({
           statusCode: 400,
@@ -467,10 +668,101 @@ export function createOAuth21Service(deps: {
       return {
         access_token: accessToken,
         token_type: "Bearer",
-        expires_in: ACCESS_TOKEN_TTL_SECONDS,
+        expires_in: config.OAUTH_ACCESS_TOKEN_TTL_SECONDS,
         refresh_token: nextRefresh,
         scope: tokenRecord.grant.scopes.join(" "),
       };
+    },
+
+    async revokeToken(input: {
+      token: string;
+      clientId: string;
+      tokenTypeHint?: "refresh_token" | "access_token";
+      correlationId?: string;
+    }): Promise<void> {
+      const db = requireDb();
+      const now = new Date();
+
+      if (input.tokenTypeHint !== "access_token") {
+        const refreshRecord = await db.refreshToken.findUnique({
+          where: { tokenHash: hashOpaqueToken(input.token) },
+          include: { grant: true },
+        });
+        if (refreshRecord && refreshRecord.grant.clientId === input.clientId) {
+          await db.$transaction([
+            db.authorizationGrant.updateMany({
+              where: { id: refreshRecord.grantId, revokedAt: null },
+              data: { revokedAt: now },
+            }),
+            db.refreshToken.updateMany({
+              where: { grantId: refreshRecord.grantId, revokedAt: null },
+              data: { revokedAt: now },
+            }),
+          ]);
+          await audit.record({
+            userId: refreshRecord.grant.userId,
+            eventType: "AI_CLIENT_ACCESS_REVOKED",
+            actorType: "USER",
+            targetResourceType: "authorization_grant",
+            targetResourceId: refreshRecord.grantId,
+            ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+            outcome: "SUCCESS",
+            metadata: { via: "rfc7009_refresh_token" },
+          });
+          return;
+        }
+      }
+
+      if (input.tokenTypeHint !== "refresh_token") {
+        try {
+          const jwks = await loadVerificationKeySet();
+          if (jwks.keys.length > 0) {
+            const verified = await jwtVerify(input.token, createLocalJWKSet(jwks), {
+              issuer: config.effectiveIssuerUrl,
+              audience: config.effectiveMcpResourceUrl,
+              algorithms: [...ALLOWED_ASYMMETRIC_ALGS],
+            });
+            const grantId =
+              typeof verified.payload["grant_id"] === "string"
+                ? verified.payload["grant_id"]
+                : null;
+            const clientId =
+              typeof verified.payload["client_id"] === "string"
+                ? verified.payload["client_id"]
+                : null;
+            const userId = verified.payload.sub ?? null;
+            if (grantId && userId && clientId === input.clientId) {
+              const grant = await db.authorizationGrant.findFirst({
+                where: { id: grantId, userId, clientId },
+              });
+              if (grant) {
+                await db.$transaction([
+                  db.authorizationGrant.updateMany({
+                    where: { id: grant.id, revokedAt: null },
+                    data: { revokedAt: now },
+                  }),
+                  db.refreshToken.updateMany({
+                    where: { grantId: grant.id, revokedAt: null },
+                    data: { revokedAt: now },
+                  }),
+                ]);
+                await audit.record({
+                  userId,
+                  eventType: "AI_CLIENT_ACCESS_REVOKED",
+                  actorType: "USER",
+                  targetResourceType: "authorization_grant",
+                  targetResourceId: grant.id,
+                  ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+                  outcome: "SUCCESS",
+                  metadata: { via: "rfc7009_access_token" },
+                });
+              }
+            }
+          }
+        } catch {
+          // RFC 7009: invalid or expired tokens do not cause an error response.
+        }
+      }
     },
 
     async listUserGrants(userId: string) {
