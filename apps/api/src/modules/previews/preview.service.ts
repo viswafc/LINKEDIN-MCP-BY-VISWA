@@ -36,6 +36,7 @@ export function createPreviewService(deps: { prisma: PrismaClient | null; audit:
             ...(input.versionId ? { where: { id: input.versionId } } : {}),
             orderBy: { versionNumber: "desc" },
             take: 1,
+            include: { mediaAsset: true },
           },
         },
       });
@@ -60,6 +61,12 @@ export function createPreviewService(deps: { prisma: PrismaClient | null; audit:
           credentialStatus: account.credential?.status ?? null,
         },
       });
+
+      if (version.mediaAsset && version.mediaAsset.status !== "READY") {
+        validation.warnings.push(
+          `Attached media asset "${version.mediaAsset.fileName}" is in status ${version.mediaAsset.status} and must complete upload before live publication.`,
+        );
+      }
 
       await audit.record({
         userId: input.userId,
@@ -87,6 +94,22 @@ export function createPreviewService(deps: { prisma: PrismaClient | null; audit:
           grantedScopes: account.grantedScopes,
         },
         requiredPermissions: ["w_member_social"],
+        mediaAsset: version.mediaAsset
+          ? {
+              id: version.mediaAsset.id,
+              ownerUserId: version.mediaAsset.ownerUserId,
+              linkedAccountId: version.mediaAsset.linkedAccountId,
+              mediaType: version.mediaAsset.mediaType,
+              mimeType: version.mediaAsset.mimeType,
+              fileName: version.mediaAsset.fileName,
+              fileSizeBytes: version.mediaAsset.fileSizeBytes,
+              sha256: version.mediaAsset.sha256,
+              providerAssetUrn: version.mediaAsset.providerAssetUrn,
+              status: version.mediaAsset.status,
+              createdAt: version.mediaAsset.createdAt.toISOString(),
+              updatedAt: version.mediaAsset.updatedAt.toISOString(),
+            }
+          : null,
         validation,
         published: false,
         createdAt: new Date().toISOString(),

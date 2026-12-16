@@ -266,6 +266,71 @@ export function buildOpenApiDocument(config: AppConfig): Record<string, unknown>
           },
         },
       },
+      "/api/v1/schedules": {
+        post: {
+          summary: "Schedule publication bound to human scheduling approval",
+          responses: { "201": { description: "Scheduled" } },
+        },
+      },
+      "/api/v1/schedules/calendar": {
+        get: {
+          summary: "List upcoming & historical scheduled publications",
+          responses: { "200": { description: "Calendar items" } },
+        },
+      },
+      "/api/v1/media/initialize": {
+        post: {
+          summary: "Initialize LinkedIn media upload session (mocked outside live mode)",
+          responses: { "201": { description: "Media initialized" } },
+        },
+      },
     },
+  };
+}
+
+export function generateClientConfig(
+  config: AppConfig,
+  clientId: string,
+  baseUrlOverride?: string,
+): {
+  clientId: string;
+  platform: string;
+  targetFile: string;
+  remoteHttpsRequired: boolean;
+  troubleshooting: string[];
+  configSnippet: Record<string, unknown>;
+} {
+  const catalog = buildInteroperabilityCatalog(config);
+  const entry = catalog.platforms.find((p) => p.id === clientId);
+  if (!entry) {
+    throw new Error(`Unsupported integration client identifier: ${clientId}`);
+  }
+  const effectiveBase = (baseUrlOverride ?? config.APP_BASE_URL).replace(/\/$/, "");
+  const effectiveMcp = `${effectiveBase}/mcp`;
+
+  const snippet = JSON.parse(
+    JSON.stringify(entry.configExample).replaceAll(catalog.mcpEndpoint, effectiveMcp),
+  ) as Record<string, unknown>;
+
+  const targetFiles: Record<string, string> = {
+    cursor: ".cursor/mcp.json",
+    vscode: ".vscode/mcp.json",
+    "gemini-cli": "~/.gemini/settings.json",
+    claude: "Claude Web/Desktop -> Settings -> Connectors -> Add custom connector",
+    chatgpt: "ChatGPT Developer Mode -> Apps/Connectors (HTTPS required)",
+    "generic-mcp": "Any Streamable HTTP MCP Client (RFC 9728 / OAuth 2.1)",
+  };
+
+  return {
+    clientId: entry.id,
+    platform: entry.platform,
+    targetFile: targetFiles[entry.id] ?? entry.surface,
+    remoteHttpsRequired: entry.remoteHttpsRequired,
+    troubleshooting: [
+      `Verify GET ${effectiveBase}/health/ready returns HTTP 200 before connecting.`,
+      `Verify ${effectiveBase}/.well-known/oauth-protected-resource/mcp is reachable from the client.`,
+      ...entry.knownRestrictions,
+    ],
+    configSnippet: snippet,
   };
 }

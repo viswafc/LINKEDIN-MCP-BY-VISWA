@@ -1,15 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  cancelSchedule,
+  completeMediaUpload,
   createApproval,
   createDraft,
   deleteOrArchiveDraft,
+  getContentCalendar,
+  initializeMediaUpload,
   listDrafts,
   listDraftVersions,
+  listMediaAssets,
   listPublications,
   previewDraft,
   publishApprovedPost,
+  reschedulePost,
   restoreDraftVersion,
   revokeApproval,
+  schedulePost,
   updateDraft,
 } from "../src/services/publishingApi.js";
 
@@ -52,8 +59,12 @@ describe("publishingApi client", () => {
     await revokeApproval("csrf1", "ap1");
     await publishApprovedPost("csrf1", "ap1", "k1");
     await listPublications();
+    await getContentCalendar({
+      from: "2026-12-16T00:00:00Z",
+      to: "2026-12-17T00:00:00Z",
+    });
 
-    expect(fetchMock).toHaveBeenCalledTimes(12);
+    expect(fetchMock).toHaveBeenCalledTimes(13);
   });
 
   it("throws descriptive error when API responds with non-OK JSON or plain text", async () => {
@@ -91,5 +102,33 @@ describe("publishingApi client", () => {
     await expect(createApproval("c", "d", "v")).rejects.toThrow("HTTP 400");
     await expect(revokeApproval("c", "ap")).rejects.toThrow("HTTP 400");
     await expect(publishApprovedPost("c", "ap", "k")).rejects.toThrow("HTTP 400");
+    await expect(getContentCalendar()).rejects.toThrow("HTTP 400");
+    await expect(
+      schedulePost("c", {
+        approvalId: "a",
+        scheduledForUtc: "2026-12-17T00:00:00Z",
+        timezone: "UTC",
+      }),
+    ).rejects.toThrow("HTTP 400");
+    await expect(
+      reschedulePost("c", "s", {
+        approvalId: "a2",
+        scheduledForUtc: "2026-12-18T00:00:00Z",
+        timezone: "UTC",
+      }),
+    ).rejects.toThrow("HTTP 400");
+    await expect(cancelSchedule("c", "s")).rejects.toThrow("HTTP 400");
+    await expect(listMediaAssets()).rejects.toThrow("HTTP 400");
+    await expect(
+      initializeMediaUpload("c", {
+        linkedAccountId: "a",
+        mediaType: "IMAGE",
+        mimeType: "image/png",
+        fileName: "a.png",
+        fileSizeBytes: 10,
+        sha256: "a".repeat(64),
+      }),
+    ).rejects.toThrow("HTTP 400");
+    await expect(completeMediaUpload("c", "m1")).rejects.toThrow("HTTP 400");
   });
 });

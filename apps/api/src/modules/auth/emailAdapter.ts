@@ -14,15 +14,46 @@ export interface EmailDeliveryAdapter {
   clear(): void;
 }
 
-export function createEmailDeliveryAdapter(mode: "disabled" | "memory"): EmailDeliveryAdapter {
+export interface WebhookEmailOptions {
+  webhookUrl?: string | undefined;
+  webhookToken?: string | undefined;
+  fetchImpl?: typeof fetch;
+}
+
+export function createEmailDeliveryAdapter(
+  mode: "disabled" | "memory" | "webhook",
+  options: WebhookEmailOptions = {},
+): EmailDeliveryAdapter {
   const outbox: OutboundEmail[] = [];
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  async function deliver(payload: OutboundEmail): Promise<void> {
+    if (mode === "disabled") return;
+    if (mode === "memory") {
+      outbox.push(payload);
+      return;
+    }
+    if (!options.webhookUrl) {
+      throw new Error("EMAIL_WEBHOOK_URL is required for webhook email delivery");
+    }
+    const response = await fetchFn(options.webhookUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(options.webhookToken ? { Authorization: `Bearer ${options.webhookToken}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      throw new Error(`Email webhook returned HTTP ${response.status}`);
+    }
+  }
 
   return {
-    enabled: mode === "memory",
+    enabled: mode !== "disabled",
 
     async sendVerification(to: string, token: string): Promise<void> {
-      if (mode !== "memory") return;
-      outbox.push({
+      await deliver({
         to,
         subject: "Verify your LINKEDIN MCP BY VISWA account",
         kind: "verification",
@@ -32,8 +63,7 @@ export function createEmailDeliveryAdapter(mode: "disabled" | "memory"): EmailDe
     },
 
     async sendPasswordReset(to: string, token: string): Promise<void> {
-      if (mode !== "memory") return;
-      outbox.push({
+      await deliver({
         to,
         subject: "Reset your LINKEDIN MCP BY VISWA password",
         kind: "password_reset",

@@ -21,6 +21,7 @@ const ALLOWED_MCP_SCOPES = new Set<string>([
   "draft:write",
   "publish:request",
   "publish:execute",
+  "schedule:manage",
 ]);
 
 export function createOAuth21Service(deps: {

@@ -11,10 +11,12 @@ import {
   LINKEDIN_POST_MAX_LENGTH,
   LinkedAccountPermissionsSchema,
   LinkedAccountSummarySchema,
+  MediaAssetSummarySchema,
   PostVisibilitySchema,
   PreviewResponseSchema,
   PublicationStatusSchema,
   PublicationSummarySchema,
+  ScheduledPublicationSummarySchema,
   ServiceStatusToolOutputSchema,
   SystemInfoResponseSchema,
   type ServiceStatusToolOutput,
@@ -28,8 +30,10 @@ import type { ApprovalService } from "../modules/approvals/approval.service.js";
 import type { AuditService } from "../modules/audit/audit.service.js";
 import type { DraftService } from "../modules/drafts/draft.service.js";
 import type { LinkedInService } from "../modules/linkedin/linkedin.service.js";
+import type { MediaService } from "../modules/media/media.service.js";
 import type { PreviewService } from "../modules/previews/preview.service.js";
 import type { PublishingService } from "../modules/publishing/publishing.service.js";
+import type { SchedulingService } from "../modules/scheduling/scheduling.service.js";
 import { buildSystemInfoPayload } from "../modules/system/system.routes.js";
 
 export interface McpRuntime {
@@ -45,6 +49,8 @@ export interface McpServerDeps {
   previewService: PreviewService;
   approvalService: ApprovalService;
   publishingService: PublishingService;
+  schedulingService: SchedulingService;
+  mediaService: MediaService;
   audit: AuditService;
   startedAtMs: number;
 }
@@ -128,6 +134,8 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
     previewService,
     approvalService,
     publishingService,
+    schedulingService,
+    mediaService,
     audit,
     startedAtMs,
   } = deps;
@@ -392,6 +400,7 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
           linkedAccountId: z.string().uuid(),
           text: z.string(),
           visibility: PostVisibilitySchema.default("PUBLIC"),
+          mediaAssetId: z.string().uuid().nullable().optional(),
         })
         .strict(),
       outputSchema: z.object({ draft: DraftSummarySchema }),
@@ -402,13 +411,14 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
         openWorldHint: false,
       },
     },
-    async ({ linkedAccountId, text, visibility }) =>
+    async ({ linkedAccountId, text, visibility, mediaAssetId }) =>
       runAuthorizedTool(authInfo, "draft:write", "create_draft", audit, async (userId) => ({
         draft: await draftService.createDraft({
           userId,
           linkedAccountId,
           text,
           visibility,
+          ...(mediaAssetId !== undefined ? { mediaAssetId } : {}),
         }),
       })),
   );
@@ -426,6 +436,7 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
           linkedAccountId: z.string().uuid().optional(),
           text: z.string().optional(),
           visibility: PostVisibilitySchema.optional(),
+          mediaAssetId: z.string().uuid().nullable().optional(),
         })
         .strict(),
       outputSchema: z.object({ draft: DraftSummarySchema }),
@@ -436,7 +447,7 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
         openWorldHint: false,
       },
     },
-    async ({ draftId, expectedVersionCount, linkedAccountId, text, visibility }) =>
+    async ({ draftId, expectedVersionCount, linkedAccountId, text, visibility, mediaAssetId }) =>
       runAuthorizedTool(authInfo, "draft:write", "update_draft", audit, async (userId) => ({
         draft: await draftService.updateDraft({
           userId,
@@ -445,6 +456,7 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
           ...(linkedAccountId !== undefined ? { linkedAccountId } : {}),
           ...(text !== undefined ? { text } : {}),
           ...(visibility !== undefined ? { visibility } : {}),
+          ...(mediaAssetId !== undefined ? { mediaAssetId } : {}),
         }),
       })),
   );
@@ -664,6 +676,152 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
           approvalId,
           idempotencyKey,
         }),
+      })),
+  );
+
+  server.registerTool(
+    "schedule_post",
+    {
+      title: "Schedule Approved Post",
+      description:
+        "Schedules a human-approved draft version for future UTC publication with explicit IANA timezone validation (requires schedule:manage scope).",
+      inputSchema: z
+        .object({
+          approvalId: z.string().uuid(),
+          scheduledForUtc: z.string().datetime(),
+          timezone: z.string().trim().min(1).max(64),
+        })
+        .strict(),
+      outputSchema: z.object({ schedule: ScheduledPublicationSummarySchema }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ approvalId, scheduledForUtc, timezone }) =>
+      runAuthorizedTool(authInfo, "schedule:manage", "schedule_post", audit, async (userId) => ({
+        schedule: await schedulingService.schedulePost({
+          userId,
+          approvalId,
+          scheduledForUtc,
+          timezone,
+        }),
+      })),
+  );
+
+  server.registerTool(
+    "reschedule_post",
+    {
+      title: "Reschedule Post",
+      description:
+        "Reschedules an existing SCHEDULED entry using a fresh human scheduling approval bound to the new UTC timestamp and IANA timezone (requires schedule:manage scope).",
+      inputSchema: z
+        .object({
+          scheduleId: z.string().uuid(),
+          approvalId: z.string().uuid(),
+          scheduledForUtc: z.string().datetime(),
+          timezone: z.string().trim().min(1).max(64),
+        })
+        .strict(),
+      outputSchema: z.object({ schedule: ScheduledPublicationSummarySchema }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ scheduleId, approvalId, scheduledForUtc, timezone }) =>
+      runAuthorizedTool(authInfo, "schedule:manage", "reschedule_post", audit, async (userId) => ({
+        schedule: await schedulingService.reschedulePost({
+          userId,
+          scheduleId,
+          approvalId,
+          scheduledForUtc,
+          timezone,
+        }),
+      })),
+  );
+
+  server.registerTool(
+    "cancel_scheduled_post",
+    {
+      title: "Cancel Scheduled Post",
+      description:
+        "Cancels a SCHEDULED publication entry and revokes its pending approval (requires schedule:manage scope).",
+      inputSchema: z.object({ scheduleId: z.string().uuid() }).strict(),
+      outputSchema: z.object({ schedule: ScheduledPublicationSummarySchema }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ scheduleId }) =>
+      runAuthorizedTool(
+        authInfo,
+        "schedule:manage",
+        "cancel_scheduled_post",
+        audit,
+        async (userId) => ({
+          schedule: await schedulingService.cancelSchedule({ userId, scheduleId }),
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "get_content_calendar",
+    {
+      title: "Get Content Calendar",
+      description:
+        "Returns scheduled entries and published counts for the authenticated user within an optional UTC window (requires schedule:manage scope).",
+      inputSchema: z
+        .object({
+          from: z.string().datetime().optional(),
+          to: z.string().datetime().optional(),
+        })
+        .strict(),
+      outputSchema: z.object({
+        schedules: z.array(ScheduledPublicationSummarySchema),
+        publishedCount: z.number().int().nonnegative(),
+      }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ from, to }) =>
+      runAuthorizedTool(authInfo, "schedule:manage", "get_content_calendar", audit, (userId) =>
+        schedulingService.getCalendar(userId, {
+          ...(from ? { from } : {}),
+          ...(to ? { to } : {}),
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "list_media_assets",
+    {
+      title: "List Media Assets",
+      description:
+        "Lists registered image/video/document upload metadata owned by the authenticated user (requires draft:read scope).",
+      inputSchema: z.object({}).strict(),
+      outputSchema: z.object({ media: z.array(MediaAssetSummarySchema) }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async () =>
+      runAuthorizedTool(authInfo, "draft:read", "list_media_assets", audit, async (userId) => ({
+        media: await mediaService.listMedia(userId),
       })),
   );
 

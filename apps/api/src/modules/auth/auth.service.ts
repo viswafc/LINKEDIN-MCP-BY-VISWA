@@ -474,6 +474,50 @@ export function createAuthService(deps: {
         outcome: "SUCCESS",
       });
     },
+
+    async deleteAccount(userId: string, password: string, correlationId?: string): Promise<void> {
+      const db = requireDb();
+      const user = await db.user.findUnique({ where: { id: userId } });
+      if (!user) {
+        throw new AppError({ statusCode: 404, code: "NOT_FOUND", message: "User not found" });
+      }
+      const valid = await verifyPassword(user.passwordHash, password);
+      if (!valid) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Password confirmation failed",
+        });
+      }
+
+      await db.$transaction(async (tx) => {
+        await tx.scheduledPublication.deleteMany({ where: { ownerUserId: userId } });
+        await tx.publicationAttempt.deleteMany({
+          where: { publication: { ownerUserId: userId } },
+        });
+        await tx.publication.deleteMany({ where: { ownerUserId: userId } });
+        await tx.idempotencyRecord.deleteMany({ where: { ownerUserId: userId } });
+        await tx.publicationApproval.deleteMany({ where: { ownerUserId: userId } });
+        await tx.postDraft.updateMany({
+          where: { ownerUserId: userId },
+          data: { currentVersionId: null },
+        });
+        await tx.postDraftVersion.deleteMany({ where: { draft: { ownerUserId: userId } } });
+        await tx.postDraft.deleteMany({ where: { ownerUserId: userId } });
+        await tx.mediaAsset.deleteMany({ where: { ownerUserId: userId } });
+        await tx.linkedAccount.deleteMany({ where: { userId } });
+        await tx.user.delete({ where: { id: userId } });
+      });
+
+      await audit.record({
+        eventType: "SESSION_REVOKED",
+        actorType: "USER",
+        targetResourceType: "user",
+        ...(correlationId ? { correlationId } : {}),
+        outcome: "SUCCESS",
+        metadata: { action: "account_deleted" },
+      });
+    },
   };
 }
 

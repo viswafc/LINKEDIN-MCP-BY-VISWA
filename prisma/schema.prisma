@@ -73,6 +73,27 @@ enum AttemptStatus {
   OUTCOME_UNKNOWN
 }
 
+enum ScheduleStatus {
+  SCHEDULED
+  PROCESSING
+  COMPLETED
+  CANCELLED
+  FAILED
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  DOCUMENT
+}
+
+enum MediaUploadStatus {
+  INITIALIZED
+  UPLOADED
+  READY
+  FAILED
+}
+
 /// Phase 1 foundational metadata entity used to verify schema migrations and read connectivity.
 model SystemMetadata {
   key       String   @id @db.VarChar(100)
@@ -107,6 +128,8 @@ model User {
   publicationApprovals   PublicationApproval[]
   publications           Publication[]
   idempotencyRecords     IdempotencyRecord[]
+  scheduledPublications  ScheduledPublication[]
+  mediaAssets            MediaAsset[]
 
   @@map("users")
 }
@@ -179,8 +202,10 @@ model LinkedAccount {
   user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   credential           EncryptedCredential?
   postDrafts           PostDraft[]
-  publicationApprovals PublicationApproval[]
-  publications         Publication[]
+  publicationApprovals  PublicationApproval[]
+  publications          Publication[]
+  scheduledPublications ScheduledPublication[]
+  mediaAssets           MediaAsset[]
 
   /// Prevents a single LinkedIn account from being silently reassigned across users.
   @@unique([provider, providerSubject])
@@ -332,28 +357,31 @@ model PostDraft {
 
   ownerUser     User                  @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   linkedAccount LinkedAccount         @relation(fields: [linkedAccountId], references: [id], onDelete: Restrict)
-  versions      PostDraftVersion[]
-  approvals     PublicationApproval[]
-  publications  Publication[]
+  versions              PostDraftVersion[]
+  approvals             PublicationApproval[]
+  publications          Publication[]
+  scheduledPublications ScheduledPublication[]
 
   @@index([ownerUserId, status, updatedAt(sort: Desc)])
   @@index([linkedAccountId])
   @@map("post_drafts")
 }
 
-/// Immutable snapshot of a draft's text and visibility.
+/// Immutable snapshot of a draft's text, visibility, and optional attached media asset.
 model PostDraftVersion {
   id              String         @id @default(uuid()) @db.Uuid
   draftId         String         @map("draft_id") @db.Uuid
   versionNumber   Int            @map("version_number")
   text            String         @db.Text
   visibility      PostVisibility @default(PUBLIC)
+  mediaAssetId    String?        @map("media_asset_id") @db.Uuid
   contentHash     String         @map("content_hash") @db.Char(64)
   createdByUserId String         @map("created_by_user_id") @db.Uuid
   createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
 
   draft        PostDraft             @relation(fields: [draftId], references: [id], onDelete: Cascade)
   createdBy    User                  @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  mediaAsset   MediaAsset?           @relation(fields: [mediaAssetId], references: [id], onDelete: SetNull)
   approvals    PublicationApproval[]
   publications Publication[]
 
@@ -371,8 +399,10 @@ model PublicationApproval {
   draftVersionId      String         @map("draft_version_id") @db.Uuid
   approvedContentHash String         @map("approved_content_hash") @db.Char(64)
   approvedOperation   String         @map("approved_operation") @db.VarChar(64)
-  approvedVisibility  PostVisibility @map("approved_visibility")
-  status              ApprovalStatus @default(PENDING)
+  approvedVisibility      PostVisibility @map("approved_visibility")
+  intendedScheduledForUtc DateTime?      @map("intended_scheduled_for_utc") @db.Timestamptz(6)
+  intendedTimezone        String?        @map("intended_timezone") @db.VarChar(64)
+  status                  ApprovalStatus @default(PENDING)
   approvedAt          DateTime       @map("approved_at") @db.Timestamptz(6)
   expiresAt           DateTime       @map("expires_at") @db.Timestamptz(6)
   consumedAt          DateTime?      @map("consumed_at") @db.Timestamptz(6)
@@ -458,4 +488,56 @@ model IdempotencyRecord {
 
   @@unique([ownerUserId, idempotencyKey])
   @@map("idempotency_records")
+}
+
+/// Persistent scheduled publication job bound to an explicit human approval.
+model ScheduledPublication {
+  id               String         @id @default(uuid()) @db.Uuid
+  ownerUserId      String         @map("owner_user_id") @db.Uuid
+  linkedAccountId  String         @map("linked_account_id") @db.Uuid
+  draftId          String         @map("draft_id") @db.Uuid
+  draftVersionId   String         @map("draft_version_id") @db.Uuid
+  approvalId       String         @unique @map("approval_id") @db.Uuid
+  scheduledForUtc  DateTime       @map("scheduled_for_utc") @db.Timestamptz(6)
+  timezone         String         @db.VarChar(64)
+  status           ScheduleStatus @default(SCHEDULED)
+  publicationId    String?        @map("publication_id") @db.Uuid
+  leaseExpiresAt   DateTime?      @map("lease_expires_at") @db.Timestamptz(6)
+  lastErrorMessage String?        @map("last_error_message") @db.VarChar(500)
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  cancelledAt      DateTime?      @map("cancelled_at") @db.Timestamptz(6)
+
+  ownerUser     User          @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  linkedAccount LinkedAccount @relation(fields: [linkedAccountId], references: [id], onDelete: Restrict)
+  draft         PostDraft     @relation(fields: [draftId], references: [id], onDelete: Cascade)
+
+  @@index([status, scheduledForUtc])
+  @@index([status, leaseExpiresAt])
+  @@index([ownerUserId, scheduledForUtc])
+  @@map("scheduled_publications")
+}
+
+/// Metadata & upload lifecycle for LinkedIn Images, Videos, and Documents APIs.
+model MediaAsset {
+  id               String            @id @default(uuid()) @db.Uuid
+  ownerUserId      String            @map("owner_user_id") @db.Uuid
+  linkedAccountId  String            @map("linked_account_id") @db.Uuid
+  mediaType        MediaType         @map("media_type")
+  mimeType         String            @db.VarChar(128)
+  fileName         String            @db.VarChar(255)
+  fileSizeBytes    Int               @map("file_size_bytes")
+  sha256           String            @db.Char(64)
+  providerAssetUrn String?           @map("provider_asset_urn") @db.VarChar(128)
+  status           MediaUploadStatus @default(INITIALIZED)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  ownerUser     User               @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  linkedAccount LinkedAccount      @relation(fields: [linkedAccountId], references: [id], onDelete: Restrict)
+  draftVersions PostDraftVersion[]
+
+  @@index([ownerUserId, createdAt(sort: Desc)])
+  @@index([status, createdAt])
+  @@map("media_assets")
 }
