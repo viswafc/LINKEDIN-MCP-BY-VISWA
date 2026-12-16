@@ -34,7 +34,8 @@
     "db:studio": "prisma studio",
     "setup": "node scripts/setup-local.mjs",
     "doctor": "node scripts/doctor.mjs",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build"
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+    "verify:milestone": "npm run doctor && npm run format:check && npm run lint && npm run typecheck && npm run test:coverage && npm run build && npm run test:e2e && npm audit --audit-level=high"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

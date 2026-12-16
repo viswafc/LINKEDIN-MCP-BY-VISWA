@@ -807,6 +807,36 @@ describe.skipIf(!testDbUrl)(
       expect(formSubmit.headers["location"]).toMatch(
         /^http:\/\/127\.0\.0\.1:8790\/callback\?code=.+&state=browser-state-1$/,
       );
+
+      // Concurrent multi-instance JWKS cold-start race converges on one ACTIVE kid
+      const { createOAuth21Service } = await import("../../src/modules/oauth21/oauth21.service.js");
+      const { createCredentialVault } = await import("../../src/security/credentialVault.js");
+      const { createAuditService } = await import("../../src/modules/audit/audit.service.js");
+      const sharedCfg = parseEnv({
+        NODE_ENV: "test",
+        TEST_DATABASE_URL: testDbUrl,
+        CREDENTIAL_ENCRYPTION_KEY:
+          process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64"),
+      });
+      const sharedVault = createCredentialVault({
+        keyBase64: sharedCfg.CREDENTIAL_ENCRYPTION_KEY,
+        keyVersion: 1,
+      });
+      const sharedAudit = createAuditService(db.prisma);
+      const svcA = createOAuth21Service({
+        prisma: db.prisma,
+        config: sharedCfg,
+        vault: sharedVault,
+        audit: sharedAudit,
+      });
+      const svcB = createOAuth21Service({
+        prisma: db.prisma,
+        config: sharedCfg,
+        vault: sharedVault,
+        audit: sharedAudit,
+      });
+      const [jwksA, jwksB] = await Promise.all([svcA.getJwks(), svcB.getJwks()]);
+      expect(jwksA.keys.map((k) => k.kid)).toEqual(jwksB.keys.map((k) => k.kid));
     });
   },
 );

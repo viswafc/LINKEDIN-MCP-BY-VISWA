@@ -70,6 +70,13 @@ jobs:
       - name: Build production bundles
         run: npm run build
 
+      - name: Cache Playwright Chromium browser
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+
       - name: Install Playwright Chromium browser
         run: npx playwright install --with-deps chromium
 
@@ -103,3 +110,35 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  docker-smoke:
+    name: Docker Build & Compose Smoke Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Docker Compose production config
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-postgres-password
+          POSTGRES_DB: linkedin_mcp_prod
+          APP_BASE_URL: https://mcp.example.com
+          WEB_BASE_URL: https://mcp.example.com
+          CORS_ALLOWED_ORIGINS: https://mcp.example.com
+          MCP_ALLOWED_HOSTS: mcp.example.com
+          SESSION_SECRET: ci-only-session-secret-not-used-in-production-0001
+          JWT_SIGNING_SECRET: ci-only-jwt-signing-secret-not-used-in-prod-0002
+          CREDENTIAL_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+
+      - name: Build production API and Web images
+        run: |
+          docker build --target api -t linkedin-mcp-api:ci .
+          docker build --target web -t linkedin-mcp-web:ci .
+
+      - name: Verify non-root API container user
+        run: |
+          USER_INFO=$(docker run --rm --entrypoint id linkedin-mcp-api:ci)
+          echo "$USER_INFO"
+          echo "$USER_INFO" | grep -q "appuser"
