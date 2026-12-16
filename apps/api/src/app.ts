@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   getOAuthProtectedResourceMetadataUrl,
   hostHeaderValidation,
@@ -288,6 +291,28 @@ export function createApp(options: {
     app.use("/mcp", ...mcpMiddlewares, (req, res, next) => {
       void mcpRuntime.handler(req, res, req.body).catch(next);
     });
+  }
+
+  if (config.NODE_ENV !== "test") {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const webDistDir = path.resolve(__dirname, "../../web/dist");
+    const indexHtmlPath = path.join(webDistDir, "index.html");
+    if (fs.existsSync(indexHtmlPath)) {
+      app.use(express.static(webDistDir, { index: false }));
+      app.get("*", (req, res, next) => {
+        if (
+          req.path.startsWith("/api/") ||
+          req.path.startsWith("/health/") ||
+          req.path.startsWith("/oauth/") ||
+          req.path.startsWith("/.well-known/") ||
+          req.path.startsWith("/mcp")
+        ) {
+          next();
+          return;
+        }
+        res.sendFile(indexHtmlPath);
+      });
+    }
   }
 
   app.use(notFoundHandler);

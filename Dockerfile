@@ -41,6 +41,7 @@ COPY --from=build --chown=appuser:appgroup /app/packages/shared/package.json ./p
 COPY --from=build --chown=appuser:appgroup /app/packages/shared/dist ./packages/shared/dist
 COPY --from=build --chown=appuser:appgroup /app/apps/api/package.json ./apps/api/package.json
 COPY --from=build --chown=appuser:appgroup /app/apps/api/dist ./apps/api/dist
+COPY --from=build --chown=appuser:appgroup /app/apps/web/dist ./apps/web/dist
 USER appuser
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD node -e "fetch('http://127.0.0.1:3000/health/live').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
