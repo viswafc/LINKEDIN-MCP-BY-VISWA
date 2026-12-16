@@ -5,7 +5,7 @@
 An independent, chat-first, self-hostable Model Context Protocol (MCP) integration for authorized LinkedIn operations.
 
 **Author:** VISWA AG  
-**Status:** Phase 2 — Authentication, LinkedIn OAuth & Credential Management implemented on `feat/phase-2-authentication-oauth` (live LinkedIn OAuth pending Gate C developer app credentials).
+**Status:** Phase 2 & Gate C — Authentication, LinkedIn OAuth (`openid`, `profile`, `email`, `w_member_social` verified live) & Credential Management complete on `main`; ready for Phase 3 upon owner authorization.
 
 ## Vision and objectives
 
