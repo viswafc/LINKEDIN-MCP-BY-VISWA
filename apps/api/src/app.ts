@@ -124,29 +124,39 @@ export function createApp(options: {
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
+          // OAuth /oauth/authorize POST form redirects 302 to external AI client redirect_uris.
+          formAction: null,
         },
       },
     }),
   );
 
-  app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin || config.CORS_ALLOWED_ORIGINS.includes(origin)) {
-          callback(null, true);
-          return;
-        }
-        callback(
-          new AppError({
-            statusCode: 403,
-            code: "FORBIDDEN_ORIGIN",
-            message: "Origin is not allowed by CORS policy",
-          }),
-        );
-      },
-      credentials: true,
-    }),
-  );
+  const corsMiddleware = cors({
+    origin: (origin, callback) => {
+      if (!origin || config.CORS_ALLOWED_ORIGINS.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(
+        new AppError({
+          statusCode: 403,
+          code: "FORBIDDEN_ORIGIN",
+          message: "Origin is not allowed by CORS policy",
+        }),
+      );
+    },
+    credentials: true,
+  });
+
+  app.use((req, res, next) => {
+    // Browser OAuth consent form submissions are protected by session + CSRF _csrf token;
+    // allow same-origin/privacy-null browser form posts on /oauth/authorize.
+    if (req.path === "/oauth/authorize") {
+      next();
+      return;
+    }
+    corsMiddleware(req, res, next);
+  });
 
   app.use(
     rateLimit({
