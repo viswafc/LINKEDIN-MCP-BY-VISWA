@@ -4,11 +4,12 @@ import { AppLayout } from "./layouts/AppLayout.js";
 import { AccountPage } from "./pages/AccountPage.js";
 import { AuthPage } from "./pages/AuthPage.js";
 import { LandingPage } from "./pages/LandingPage.js";
+import { PublishingPage } from "./pages/PublishingPage.js";
 import { fetchCurrentUser } from "./services/authApi.js";
 import { fetchBackendStatus } from "./services/systemApi.js";
 
 export function App() {
-  const [view, setView] = useState<"overview" | "account">(() => {
+  const [view, setView] = useState<"overview" | "account" | "publishing">(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get("linkedin") === "connected" ? "account" : "overview";
   });
@@ -60,6 +61,19 @@ export function App() {
           >
             {session ? "Account & Connections" : "Sign In / Register"}
           </button>
+          {session && (
+            <button
+              type="button"
+              onClick={() => setView("publishing")}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium ${
+                view === "publishing"
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              Drafts &amp; Publishing
+            </button>
+          )}
         </div>
         {session && (
           <span className="text-xs text-slate-600">Signed in as {session.user.email}</span>
@@ -68,6 +82,8 @@ export function App() {
 
       {view === "overview" ? (
         <LandingPage />
+      ) : view === "publishing" && session ? (
+        <PublishingPage csrfToken={session.csrfToken} />
       ) : session ? (
         <AccountPage
           user={session.user}
