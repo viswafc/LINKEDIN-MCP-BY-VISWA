@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { toNodeHandler, type NodeMcpRequestHandler } from "@modelcontextprotocol/node";
 import {
@@ -16,6 +17,7 @@ import {
   PreviewResponseSchema,
   PublicationStatusSchema,
   PublicationSummarySchema,
+  PublishingAuthorizationModeSchema,
   ScheduledPublicationSummarySchema,
   ServiceStatusToolOutputSchema,
   SystemInfoResponseSchema,
@@ -1018,6 +1020,369 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
           }),
         };
       }),
+  );
+
+  server.registerTool(
+    "get_publishing_policy",
+    {
+      title: "Get Publishing Authorization Policy",
+      description:
+        "Returns the publishing authorization mode (REVIEW, DIRECT, or DRAFT_ONLY) for your connected LinkedIn account(s) (requires account:read scope).",
+      inputSchema: z
+        .object({
+          accountId: z.string().uuid().optional(),
+        })
+        .strict(),
+      outputSchema: z.object({
+        accounts: z.array(
+          z.object({
+            accountId: z.string().uuid(),
+            displayName: z.string().nullable(),
+            status: z.string(),
+            publishingMode: PublishingAuthorizationModeSchema,
+            directPublishEnabledAt: z.string().nullable(),
+          }),
+        ),
+      }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ accountId }) =>
+      runAuthorizedTool(
+        authInfo,
+        "account:read",
+        "get_publishing_policy",
+        audit,
+        async (userId) => {
+          const accounts = accountId
+            ? [await linkedInService.getAccount(userId, accountId)]
+            : await linkedInService.listAccounts(userId);
+          return {
+            accounts: accounts.map((a) => ({
+              accountId: a.id,
+              displayName: a.displayName,
+              status: a.status,
+              publishingMode: a.publishingMode,
+              directPublishEnabledAt: a.directPublishEnabledAt,
+            })),
+          };
+        },
+      ),
+  );
+
+  server.registerTool(
+    "disable_direct_publishing",
+    {
+      title: "Disable Direct Publishing",
+      description:
+        "Revokes Direct Publishing Mode on a connected LinkedIn account by switching it back to REVIEW (default) or DRAFT_ONLY mode. AI clients cannot enable DIRECT mode (requires account:manage scope).",
+      inputSchema: z
+        .object({
+          accountId: z.string().uuid(),
+          targetMode: z.enum(["REVIEW", "DRAFT_ONLY"]).default("REVIEW"),
+        })
+        .strict(),
+      outputSchema: z.object({ account: LinkedAccountSummarySchema }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ accountId, targetMode }) =>
+      runAuthorizedTool(
+        authInfo,
+        "account:manage",
+        "disable_direct_publishing",
+        audit,
+        async (userId) => ({
+          account: await linkedInService.updatePublishingPolicy({
+            userId,
+            accountId,
+            publishingMode: targetMode,
+            actorType: "MCP_CLIENT",
+          }),
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "create_and_publish_post",
+    {
+      title: "Create and Publish LinkedIn Post",
+      description:
+        "High-level unified workflow to ingest optional chat image (ChatGPT imageFile, base64Data, or public HTTPS sourceUrl), create or update a draft, generate a preview, and either publish immediately (if Direct Publishing Mode is enabled in Account settings), schedule it (if scheduledForUtc is provided), or return a human approval link in Review Mode (requires draft:write scope, plus publish:execute in Direct Mode or schedule:manage when scheduling).",
+      inputSchema: z
+        .object({
+          linkedAccountId: z.string().uuid().optional(),
+          draftId: z.string().uuid().optional(),
+          text: z.string().min(1).max(LINKEDIN_POST_MAX_LENGTH),
+          visibility: PostVisibilitySchema.default("PUBLIC"),
+          mediaAssetId: z.string().uuid().optional(),
+          imageFile: z
+            .object({
+              file_id: z.string().min(1),
+              download_url: z.string().url(),
+              name: z.string().min(1).optional(),
+              mime_type: z.string().min(1).optional(),
+            })
+            .optional(),
+          fileName: z.string().trim().min(1).max(255).optional(),
+          mimeType: z.string().trim().min(1).max(100).optional(),
+          base64Data: z.string().min(1).optional(),
+          sourceUrl: z.string().url().optional(),
+          scheduledForUtc: z.string().datetime().optional(),
+          timezone: z.string().trim().min(1).max(100).default("UTC"),
+          idempotencyKey: z.string().trim().min(8).max(128).optional(),
+        })
+        .strict(),
+      outputSchema: z.object({
+        authorizationMode: PublishingAuthorizationModeSchema,
+        status: z.string(),
+        draft: DraftSummarySchema,
+        preview: PreviewResponseSchema,
+        mediaAsset: MediaAssetSummarySchema.nullable(),
+        publication: PublicationSummarySchema.nullable(),
+        schedule: ScheduledPublicationSummarySchema.nullable(),
+        providerPostId: z.string().nullable(),
+        postUrl: z.string().nullable(),
+        humanApprovalUrl: z.string().nullable(),
+        instructions: z.string(),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+      _meta: {
+        "openai/fileParams": ["imageFile"],
+      },
+    },
+    async ({
+      linkedAccountId,
+      draftId,
+      text,
+      visibility,
+      mediaAssetId,
+      imageFile,
+      fileName,
+      mimeType,
+      base64Data,
+      sourceUrl,
+      scheduledForUtc,
+      timezone,
+      idempotencyKey,
+    }) =>
+      runAuthorizedTool(
+        authInfo,
+        "draft:write",
+        "create_and_publish_post",
+        audit,
+        async (userId) => {
+          const accounts = await linkedInService.listAccounts(userId);
+          const connected = accounts.filter((a) => a.status === "CONNECTED");
+          const targetAccount = linkedAccountId
+            ? accounts.find((a) => a.id === linkedAccountId)
+            : connected.length === 1
+              ? connected[0]
+              : undefined;
+          if (!targetAccount) {
+            throw new AppError({
+              statusCode: 400,
+              code: "VALIDATION_ERROR",
+              message:
+                connected.length > 1
+                  ? "Multiple connected LinkedIn accounts found; specify linkedAccountId."
+                  : "No connected LinkedIn account found. Connect your LinkedIn account first.",
+            });
+          }
+          if (targetAccount.status !== "CONNECTED") {
+            throw new AppError({
+              statusCode: 409,
+              code: "INVALID_STATE",
+              message: `LinkedIn account status is ${targetAccount.status}; reconnect or reauthorize first.`,
+            });
+          }
+          if (!targetAccount.grantedScopes.includes("w_member_social")) {
+            throw new AppError({
+              statusCode: 403,
+              code: "INSUFFICIENT_SCOPE",
+              message: "LinkedIn account lacks required w_member_social permission.",
+            });
+          }
+
+          let resolvedMediaId: string | null = mediaAssetId ?? null;
+          let resolvedMediaAsset: Awaited<ReturnType<MediaService["listMedia"]>>[number] | null =
+            null;
+          const effectiveSourceUrl = imageFile?.download_url ?? sourceUrl;
+          if (base64Data || effectiveSourceUrl) {
+            const ingested = await mediaService.ingestFromChat({
+              userId,
+              linkedAccountId: targetAccount.id,
+              mediaType: "IMAGE",
+              fileName: fileName ?? imageFile?.name ?? "chat-upload.png",
+              mimeType: mimeType ?? imageFile?.mime_type ?? "image/png",
+              ...(base64Data ? { base64Data } : {}),
+              ...(effectiveSourceUrl ? { sourceUrl: effectiveSourceUrl } : {}),
+            });
+            resolvedMediaId = ingested.asset.id;
+            resolvedMediaAsset = ingested.asset;
+          } else if (resolvedMediaId) {
+            const ownedMedia = await mediaService.listMedia(userId);
+            resolvedMediaAsset = ownedMedia.find((m) => m.id === resolvedMediaId) ?? null;
+            if (!resolvedMediaAsset || resolvedMediaAsset.status !== "READY") {
+              throw new AppError({
+                statusCode: 409,
+                code: "INVALID_STATE",
+                message: "Specified mediaAssetId is not READY or does not belong to you.",
+              });
+            }
+          }
+
+          let draft;
+          if (draftId) {
+            const existing = await draftService.getDraft(userId, draftId);
+            draft = await draftService.updateDraft({
+              userId,
+              draftId: existing.id,
+              text,
+              visibility,
+              ...(resolvedMediaId ? { mediaAssetId: resolvedMediaId } : {}),
+              expectedVersionCount: existing.versionCount,
+            });
+          } else {
+            draft = await draftService.createDraft({
+              userId,
+              linkedAccountId: targetAccount.id,
+              text,
+              visibility,
+              ...(resolvedMediaId ? { mediaAssetId: resolvedMediaId } : {}),
+            });
+          }
+
+          const preview = await previewService.generatePreview({
+            userId,
+            draftId: draft.id,
+          });
+          const baseWeb = config.WEB_BASE_URL.replace(/\/$/, "");
+          const approvalUrl = `${baseWeb}/?tab=publishing&draftId=${draft.id}&versionId=${preview.draftVersionId}`;
+
+          if (targetAccount.publishingMode === "DRAFT_ONLY") {
+            return {
+              authorizationMode: targetAccount.publishingMode,
+              status: "DRAFT_SAVED",
+              draft,
+              preview,
+              mediaAsset: resolvedMediaAsset,
+              publication: null,
+              schedule: null,
+              providerPostId: null,
+              postUrl: null,
+              humanApprovalUrl: null,
+              instructions:
+                "Draft and preview saved. Account is in Draft-Only mode; publishing is disabled in Account settings.",
+            };
+          }
+
+          if (targetAccount.publishingMode !== "DIRECT") {
+            return {
+              authorizationMode: targetAccount.publishingMode,
+              status: "APPROVAL_REQUIRED",
+              draft,
+              preview,
+              mediaAsset: resolvedMediaAsset,
+              publication: null,
+              schedule: null,
+              providerPostId: null,
+              postUrl: null,
+              humanApprovalUrl: approvalUrl,
+              instructions:
+                "Account is in Review Mode. Ask the user to review the preview and confirm via humanApprovalUrl (or enable Direct Publishing Mode in Account settings for one-step chat publishing).",
+            };
+          }
+
+          if (scheduledForUtc) {
+            if (!(authInfo?.scopes ?? []).includes("schedule:manage")) {
+              throw new AppError({
+                statusCode: 403,
+                code: "INSUFFICIENT_SCOPE",
+                message: "schedule:manage scope is required for scheduled publishing",
+              });
+            }
+            const approval = await approvalService.createApproval({
+              userId,
+              draftId: draft.id,
+              draftVersionId: preview.draftVersionId,
+              intendedScheduledForUtc: scheduledForUtc,
+              intendedTimezone: timezone,
+            });
+            const schedule = await schedulingService.schedulePost({
+              userId,
+              approvalId: approval.id,
+              scheduledForUtc,
+              timezone,
+            });
+            return {
+              authorizationMode: targetAccount.publishingMode,
+              status: schedule.status,
+              draft,
+              preview,
+              mediaAsset: resolvedMediaAsset,
+              publication: null,
+              schedule,
+              providerPostId: null,
+              postUrl: null,
+              humanApprovalUrl: null,
+              instructions: `Scheduled LinkedIn post for ${schedule.scheduledForUtc} (${schedule.timezone}).`,
+            };
+          }
+
+          if (!(authInfo?.scopes ?? []).includes("publish:execute")) {
+            throw new AppError({
+              statusCode: 403,
+              code: "INSUFFICIENT_SCOPE",
+              message: "publish:execute scope is required for direct publishing",
+            });
+          }
+          const effectiveIdempotencyKey =
+            idempotencyKey ??
+            `direct-${createHash("sha256")
+              .update(`${userId}:${draft.id}:${preview.draftVersionId}`)
+              .digest("hex")
+              .slice(0, 32)}`;
+
+          const publication = await publishingService.publishDirectDraft({
+            userId,
+            draftId: draft.id,
+            idempotencyKey: effectiveIdempotencyKey,
+          });
+          const postUrl = publication.providerPostId
+            ? `https://www.linkedin.com/feed/update/${publication.providerPostId}`
+            : null;
+          return {
+            authorizationMode: targetAccount.publishingMode,
+            status: publication.status,
+            draft,
+            preview,
+            mediaAsset: resolvedMediaAsset,
+            publication,
+            schedule: null,
+            providerPostId: publication.providerPostId,
+            postUrl,
+            humanApprovalUrl: null,
+            instructions:
+              publication.status === "PUBLISHED"
+                ? `Published to LinkedIn (${publication.providerPostId ?? publication.id}).`
+                : `Publication finished with status ${publication.status}.`,
+          };
+        },
+      ),
   );
 
   return server;

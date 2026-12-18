@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import type { LinkedAccountSummary, UserProfile } from "@linkedin-mcp/shared";
+import type {
+  LinkedAccountSummary,
+  PublishingAuthorizationMode,
+  UserProfile,
+} from "@linkedin-mcp/shared";
 import { StatusBadge } from "../components/StatusBadge.js";
 import {
   deleteUserAccount,
@@ -9,6 +13,7 @@ import {
   listOAuthGrants,
   logoutUser,
   revokeOAuthGrant,
+  updateLinkedInPublishingPolicy,
   type OAuthGrantSummary,
 } from "../services/authApi.js";
 
@@ -55,6 +60,21 @@ export function AccountPage({ user, csrfToken, oauthConfigured, onLoggedOut }: A
       window.location.assign(res.authorizeUrl);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to initiate LinkedIn OAuth");
+    }
+  }
+
+  async function handlePolicyChange(
+    accountId: string,
+    publishingMode: PublishingAuthorizationMode,
+  ) {
+    setError(null);
+    setNotice(null);
+    try {
+      await updateLinkedInPublishingPolicy(accountId, publishingMode, csrfToken);
+      setNotice(`Publishing authorization mode updated to ${publishingMode}.`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update publishing policy");
     }
   }
 
@@ -179,6 +199,33 @@ export function AccountPage({ user, csrfToken, oauthConfigured, onLoggedOut }: A
                       <p className="text-xs text-slate-500">
                         Expires: {new Date(acct.tokenExpiresAt).toLocaleString()}
                       </p>
+                    )}
+                    {acct.status === "CONNECTED" && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <label
+                          htmlFor={`policy-${acct.id}`}
+                          className="text-xs font-medium text-slate-700"
+                        >
+                          AI Publishing Mode:
+                        </label>
+                        <select
+                          id={`policy-${acct.id}`}
+                          value={acct.publishingMode}
+                          onChange={(e) =>
+                            void handlePolicyChange(
+                              acct.id,
+                              e.target.value as PublishingAuthorizationMode,
+                            )
+                          }
+                          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                        >
+                          <option value="REVIEW">Review Mode (Human Approval)</option>
+                          <option value="DIRECT">
+                            Direct Publishing Mode (AI Chat Can Publish)
+                          </option>
+                          <option value="DRAFT_ONLY">Draft-Only Mode (No Publishing)</option>
+                        </select>
+                      </div>
                     )}
                   </div>
                   <div className="flex items-center gap-2">

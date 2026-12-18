@@ -5,6 +5,7 @@ import {
   type AuthSessionResponse,
   type LinkedAccountPermissions,
   type LinkedAccountSummary,
+  type PublishingAuthorizationMode,
 } from "@linkedin-mcp/shared";
 import { z } from "zod";
 
@@ -114,6 +115,21 @@ export async function fetchAccountPermissions(
   if (!res.ok) throw new Error(await readErrorMessage(res));
   const json = (await res.json()) as { permissions: unknown };
   return LinkedAccountPermissionsSchema.parse(json.permissions);
+}
+
+export async function updateLinkedInPublishingPolicy(
+  accountId: string,
+  publishingMode: PublishingAuthorizationMode,
+  csrfToken: string,
+): Promise<LinkedAccountSummary> {
+  const res = await fetch(`/api/v1/linkedin/accounts/${accountId}/publishing-policy`, {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "x-csrf-token": csrfToken },
+    body: JSON.stringify({ publishingMode }),
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  return z.object({ account: LinkedAccountSummarySchema }).parse(await res.json()).account;
 }
 
 export async function disconnectLinkedInAccount(

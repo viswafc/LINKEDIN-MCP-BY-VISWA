@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { LinkedAccount, LinkedAccountStatus, PrismaClient } from "@prisma/client";
+import type {
+  LinkedAccount,
+  LinkedAccountStatus,
+  PrismaClient,
+  PublishingAuthorizationMode,
+} from "@prisma/client";
 import type { LinkedAccountPermissions, LinkedAccountSummary } from "@linkedin-mcp/shared";
 import type { AppConfig } from "../../config/env.js";
 import { AppError } from "../../core/errors.js";
@@ -29,6 +34,8 @@ function toAccountSummary(account: LinkedAccount): LinkedAccountSummary {
     avatarUrl: account.avatarUrl,
     grantedScopes: account.grantedScopes,
     status: computeEffectiveStatus(account),
+    publishingMode: account.publishingMode,
+    directPublishEnabledAt: account.directPublishEnabledAt?.toISOString() ?? null,
     tokenExpiresAt: account.tokenExpiresAt?.toISOString() ?? null,
     lastValidatedAt: account.lastValidatedAt?.toISOString() ?? null,
     createdAt: account.createdAt.toISOString(),
@@ -457,6 +464,59 @@ export function createLinkedInService(deps: {
         notice:
           "Local encrypted credentials have been deleted. To revoke LinkedIn-side consent as well, remove this app in your LinkedIn account Permitted Services settings.",
       };
+    },
+
+    async updatePublishingPolicy(input: {
+      userId: string;
+      accountId: string;
+      publishingMode: PublishingAuthorizationMode;
+      actorType: "USER" | "MCP_CLIENT";
+      correlationId?: string;
+    }): Promise<LinkedAccountSummary> {
+      const db = requireDb();
+      if (input.actorType !== "USER" && input.publishingMode === "DIRECT") {
+        throw new AppError({
+          statusCode: 403,
+          code: "FORBIDDEN",
+          message:
+            "AI clients cannot enable direct publishing. Enable Direct Publishing Mode from your Account settings.",
+        });
+      }
+
+      const existing = await db.linkedAccount.findFirst({
+        where: { id: input.accountId, userId: input.userId },
+      });
+      if (!existing) {
+        throw new AppError({
+          statusCode: 404,
+          code: "NOT_FOUND",
+          message: "LinkedIn account not found",
+        });
+      }
+
+      const updated = await db.linkedAccount.update({
+        where: { id: existing.id },
+        data: {
+          publishingMode: input.publishingMode,
+          directPublishEnabledAt: input.publishingMode === "DIRECT" ? new Date() : null,
+        },
+      });
+
+      await audit.record({
+        userId: input.userId,
+        eventType: "PUBLISHING_POLICY_UPDATED",
+        actorType: input.actorType,
+        targetResourceType: "linked_account",
+        targetResourceId: existing.id,
+        ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+        outcome: "SUCCESS",
+        metadata: {
+          previousMode: existing.publishingMode,
+          publishingMode: input.publishingMode,
+        },
+      });
+
+      return toAccountSummary(updated);
     },
   };
 }

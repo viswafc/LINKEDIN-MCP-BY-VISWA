@@ -43,6 +43,8 @@ export const LinkedAccountStatusSchema = z.enum([
   "ERROR",
 ]);
 
+export const PublishingAuthorizationModeSchema = z.enum(["REVIEW", "DIRECT", "DRAFT_ONLY"]);
+
 export const LinkedAccountSummarySchema = z.object({
   id: z.string().uuid(),
   provider: z.literal("linkedin"),
@@ -52,6 +54,8 @@ export const LinkedAccountSummarySchema = z.object({
   avatarUrl: z.string().nullable(),
   grantedScopes: z.array(z.string()),
   status: LinkedAccountStatusSchema,
+  publishingMode: PublishingAuthorizationModeSchema.default("REVIEW"),
+  directPublishEnabledAt: z.string().nullable().default(null),
   tokenExpiresAt: z.string().nullable(),
   lastValidatedAt: z.string().nullable(),
   createdAt: z.string(),
@@ -77,4 +81,5 @@ export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 export type AuthSessionResponse = z.infer<typeof AuthSessionResponseSchema>;
 export type LinkedAccountSummary = z.infer<typeof LinkedAccountSummarySchema>;
+export type PublishingAuthorizationMode = z.infer<typeof PublishingAuthorizationModeSchema>;
 export type LinkedAccountPermissions = z.infer<typeof LinkedAccountPermissionsSchema>;

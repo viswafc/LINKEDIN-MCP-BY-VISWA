@@ -86,6 +86,9 @@ describe("MCP Streamable HTTP Foundation", () => {
       "disconnect_linkedin_account",
       "ingest_media_from_chat",
       "attach_media_to_draft",
+      "get_publishing_policy",
+      "disable_direct_publishing",
+      "create_and_publish_post",
     ]);
 
     const resources = await client.listResources();

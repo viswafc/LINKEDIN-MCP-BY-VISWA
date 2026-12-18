@@ -210,6 +210,7 @@ export const PublicationSummarySchema = z.object({
   draftVersionId: z.string().uuid(),
   approvalId: z.string().uuid(),
   status: PublicationStatusSchema,
+  authorizationMode: z.enum(["REVIEW", "DIRECT", "DRAFT_ONLY"]).default("REVIEW"),
   provider: z.string(),
   providerPostId: z.string().nullable(),
   approvedText: z.string(),

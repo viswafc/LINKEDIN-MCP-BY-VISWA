@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
+import sharp from "sharp";
 import type { MediaAssetSummaryDto, MediaType } from "@linkedin-mcp/shared";
 import type { MediaAsset, PrismaClient } from "@prisma/client";
 import type { AppConfig } from "../../config/env.js";
@@ -14,7 +15,7 @@ const MEDIA_RULES: Record<
   { allowedMimes: string[]; maxBytes: number; endpoint: string }
 > = {
   IMAGE: {
-    allowedMimes: ["image/jpeg", "image/png", "image/gif"],
+    allowedMimes: ["image/jpeg", "image/png", "image/gif", "image/webp"],
     maxBytes: 10 * 1024 * 1024,
     endpoint: "https://api.linkedin.com/rest/images?action=initializeUpload",
   },
@@ -85,17 +86,43 @@ function isPrivateHost(hostname: string): boolean {
   return false;
 }
 
+function detectImageMimeFromBytes(bytes: Uint8Array): string | null {
+  if (bytes.length < 4) return null;
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return "image/png";
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+    return "image/gif";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
 function verifyMagicBytes(mimeType: string, bytes: Uint8Array): boolean {
   if (bytes.length < 4) return false;
   const mime = mimeType.toLowerCase();
-  if (mime === "image/png") {
-    return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
-  }
-  if (mime === "image/jpeg") {
-    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  }
-  if (mime === "image/gif") {
-    return bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38;
+  if (
+    mime === "image/png" ||
+    mime === "image/jpeg" ||
+    mime === "image/gif" ||
+    mime === "image/webp"
+  ) {
+    return detectImageMimeFromBytes(bytes) === mime;
   }
   if (mime === "application/pdf") {
     return bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
@@ -463,7 +490,8 @@ export function createMediaService(deps: {
     }> {
       const db = requireDb();
       const rule = MEDIA_RULES[input.mediaType];
-      const mime = input.mimeType.toLowerCase();
+      let mime = input.mimeType.toLowerCase();
+      let fileName = input.fileName;
       if (!rule.allowedMimes.includes(mime)) {
         throw new AppError({
           statusCode: 400,
@@ -477,9 +505,9 @@ export function createMediaService(deps: {
         const cleaned = input.base64Data.replace(/^data:[^;]+;base64,/i, "");
         bytes = Buffer.from(cleaned, "base64");
       } else if (input.sourceUrl) {
-        let parsedUrl: URL;
+        let currentUrl: URL;
         try {
-          parsedUrl = new URL(input.sourceUrl);
+          currentUrl = new URL(input.sourceUrl);
         } catch {
           throw new AppError({
             statusCode: 400,
@@ -487,23 +515,40 @@ export function createMediaService(deps: {
             message: "Invalid sourceUrl format",
           });
         }
-        if (parsedUrl.protocol !== "https:" || isPrivateHost(parsedUrl.hostname)) {
-          throw new AppError({
-            statusCode: 400,
-            code: "VALIDATION_ERROR",
-            message: "sourceUrl must be a public HTTPS URL",
+        let fetched: Response | null = null;
+        for (let hop = 0; hop < 3; hop++) {
+          if (currentUrl.protocol !== "https:" || isPrivateHost(currentUrl.hostname)) {
+            throw new AppError({
+              statusCode: 400,
+              code: "VALIDATION_ERROR",
+              message: "sourceUrl must be a public HTTPS URL",
+            });
+          }
+          const resp = await fetchImpl(currentUrl.toString(), {
+            method: "GET",
+            redirect: "manual",
+            signal: AbortSignal.timeout(config.LINKEDIN_PUBLISH_TIMEOUT_MS),
           });
+          if (resp.status >= 300 && resp.status < 400) {
+            const location = resp.headers.get("location");
+            if (!location) {
+              throw new AppError({
+                statusCode: 400,
+                code: "VALIDATION_ERROR",
+                message: `Failed to fetch media from sourceUrl (HTTP ${resp.status})`,
+              });
+            }
+            currentUrl = new URL(location, currentUrl);
+            continue;
+          }
+          fetched = resp;
+          break;
         }
-        const fetched = await fetchImpl(parsedUrl.toString(), {
-          method: "GET",
-          redirect: "manual",
-          signal: AbortSignal.timeout(config.LINKEDIN_PUBLISH_TIMEOUT_MS),
-        });
-        if (!fetched.ok) {
+        if (!fetched || !fetched.ok) {
           throw new AppError({
             statusCode: 400,
             code: "VALIDATION_ERROR",
-            message: `Failed to fetch media from sourceUrl (HTTP ${fetched.status})`,
+            message: `Failed to fetch media from sourceUrl (HTTP ${fetched?.status ?? "redirect_limit"})`,
           });
         }
         bytes = new Uint8Array(await fetched.arrayBuffer());
@@ -522,12 +567,27 @@ export function createMediaService(deps: {
           message: `Media payload size (${bytes.byteLength} bytes) is outside allowed bounds (1..${rule.maxBytes})`,
         });
       }
+
+      if (input.mediaType === "IMAGE") {
+        const detectedMime = detectImageMimeFromBytes(bytes);
+        if (detectedMime && rule.allowedMimes.includes(detectedMime)) {
+          mime = detectedMime;
+        }
+      }
       if (!verifyMagicBytes(mime, bytes)) {
         throw new AppError({
           statusCode: 400,
           code: "VALIDATION_ERROR",
           message: `File magic bytes do not match declared MIME type ${mime}`,
         });
+      }
+
+      // Convert WebP to LinkedIn-compatible PNG before storage and upload.
+      if (mime === "image/webp") {
+        const converted = await sharp(bytes).png().toBuffer();
+        bytes = new Uint8Array(converted);
+        mime = "image/png";
+        fileName = fileName.replace(/\.webp$/i, "") + ".png";
       }
 
       if (
@@ -566,7 +626,7 @@ export function createMediaService(deps: {
 
       let storedObjectKey: string | null = null;
       if (objectStorage?.enabled) {
-        const key = `${input.userId}/${sha256}-${input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+        const key = `${input.userId}/${sha256}-${fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
         await objectStorage.putObject({ key, contentType: mime, body: bytes });
         storedObjectKey = key;
       }
@@ -597,7 +657,7 @@ export function createMediaService(deps: {
           linkedAccountId: account.id,
           mediaType: input.mediaType,
           mimeType: mime,
-          fileName: input.fileName,
+          fileName,
           fileSizeBytes: bytes.byteLength,
           sha256,
           providerAssetUrn: initRes.assetUrn,

@@ -38,7 +38,9 @@ export type AuditEventType =
   | "SCHEDULE_CANCELLED"
   | "SCHEDULE_EXECUTED"
   | "MEDIA_INITIALIZED"
-  | "MEDIA_COMPLETED";
+  | "MEDIA_COMPLETED"
+  | "PUBLISHING_POLICY_UPDATED"
+  | "DIRECT_PUBLISH_AUTHORIZED";
 
 export interface AuditService {
   record(input: {

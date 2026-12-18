@@ -1,3 +1,4 @@
+import { PublishingAuthorizationModeSchema } from "@linkedin-mcp/shared";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { requireCsrf, requireSession } from "../../middleware/requireAuth.js";
@@ -87,6 +88,26 @@ export function createLinkedInRouter(
         ...(req.correlationId ? { correlationId: req.correlationId } : {}),
       });
       res.status(200).json(result);
+    },
+  );
+
+  router.patch(
+    "/accounts/:accountId/publishing-policy",
+    auth,
+    requireCsrf,
+    async (req: Request, res: Response) => {
+      const { accountId } = AccountIdParamsSchema.parse(req.params);
+      const { publishingMode } = z
+        .object({ publishingMode: PublishingAuthorizationModeSchema })
+        .parse(req.body);
+      const account = await linkedInService.updatePublishingPolicy({
+        userId: req.authSession!.userId,
+        accountId,
+        publishingMode,
+        actorType: "USER",
+        ...(req.correlationId ? { correlationId: req.correlationId } : {}),
+      });
+      res.status(200).json({ account });
     },
   );
 

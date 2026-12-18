@@ -17,8 +17,7 @@
 
 ## Verification Snapshot
 
-- **Automated Checks (`npm run verify:milestone`):** `24` Vitest files / `97` tests (`95.73%` statements, `85.36%` branches), Playwright + `@axe-core/playwright` browser E2E (`2` specs), `npm audit` (`0` vulnerabilities).
-- **Open Pull Requests:** Stacked `main` ← PR #9 (`feat/production-authorization-upgrade`) ← PR #10 (`feat/production-infrastructure-readiness`) ← PR #11 (`feat/workflow-optimization-and-ci`).
-- **Security Findings:** Asymmetric `RS256`/`ES256` OAuth 2.1 AS + JWKS rotation implemented; public MCP remains restricted to loopback; AI clients cannot self-approve posts; `npm audit` `0 vulnerabilities`.
-- **Remaining Owner Approvals:** Review & merge `feat/production-authorization-upgrade` PR into `main`; future Docker runtime check, production email provider, public HTTPS deployment & `v1.0.0` release.
-- **Exact Next Task:** Review and merge the `feat/production-authorization-upgrade` PR into `main`.
+- **Automated Checks (`npm run check`):** `26` Vitest files / `104` tests PASS (`format:check`, `lint`, `typecheck`, `test`, `build` all green).
+- **Security Findings:** Asymmetric `RS256` OAuth 2.1 AS + JWKS rotation live; `DIRECT` mode requires explicit owner opt-in via authenticated Web UI (`PATCH /api/v1/linkedin/accounts/:accountId/publishing-policy`), never settable by AI clients; `openai/fileParams` + WebP->PNG conversion + SHA-256 human approval enforced.
+- **Remaining Owner Approvals:** Test 1 live image publication on the hosted server and approve `v1.0.0` release tag.
+- **Exact Next Task:** Verify live `tools/list` (`28` tools + `_meta["openai/fileParams"]`) on `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`.

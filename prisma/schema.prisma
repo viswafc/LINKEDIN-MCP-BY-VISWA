@@ -20,6 +20,12 @@ enum LinkedAccountStatus {
   ERROR
 }
 
+enum PublishingAuthorizationMode {
+  REVIEW
+  DIRECT
+  DRAFT_ONLY
+}
+
 enum CredentialStatus {
   ACTIVE
   REVOKED
@@ -192,9 +198,11 @@ model LinkedAccount {
   displayName     String?             @map("display_name") @db.VarChar(200)
   email           String?             @db.VarChar(320)
   avatarUrl       String?             @map("avatar_url") @db.Text
-  grantedScopes   String[]            @map("granted_scopes")
-  status          LinkedAccountStatus @default(CONNECTED)
-  tokenExpiresAt  DateTime?           @map("token_expires_at") @db.Timestamptz(6)
+  grantedScopes          String[]                    @map("granted_scopes")
+  status                 LinkedAccountStatus         @default(CONNECTED)
+  publishingMode         PublishingAuthorizationMode @default(REVIEW) @map("publishing_mode")
+  directPublishEnabledAt DateTime?                   @map("direct_publish_enabled_at") @db.Timestamptz(6)
+  tokenExpiresAt         DateTime?                   @map("token_expires_at") @db.Timestamptz(6)
   lastValidatedAt DateTime?           @map("last_validated_at") @db.Timestamptz(6)
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -450,9 +458,10 @@ model Publication {
   linkedAccountId   String            @map("linked_account_id") @db.Uuid
   draftId           String            @map("draft_id") @db.Uuid
   draftVersionId    String            @map("draft_version_id") @db.Uuid
-  approvalId        String            @unique @map("approval_id") @db.Uuid
+  approvalId        String                      @unique @map("approval_id") @db.Uuid
   status            PublicationStatus
-  provider          String            @default("linkedin") @db.VarChar(32)
+  authorizationMode PublishingAuthorizationMode @default(REVIEW) @map("authorization_mode")
+  provider          String                      @default("linkedin") @db.VarChar(32)
   providerPostId    String?           @map("provider_post_id") @db.VarChar(255)
   approvedText      String            @map("approved_text") @db.Text
   visibility        PostVisibility

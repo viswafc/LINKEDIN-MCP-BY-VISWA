@@ -7,7 +7,7 @@ An independent, chat-first, self-hostable Model Context Protocol (MCP) integrati
 **Author:** VISWA AG  
 **Live App:** `https://linkedin-mcp-by-viswa-api.onrender.com`  
 **Public MCP Endpoint:** `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`  
-**Status:** Phases 0–8 merged into `main`, deployed on Render Free + Neon PostgreSQL + Backblaze B2 + Resend (`LINKEDIN_LIVE_PUBLISH_ENABLED=false` pending owner approval of 1 live image post before `v1.0.0` tag). See [PROJECT_STATUS.md](PROJECT_STATUS.md), [INSTALL.md](INSTALL.md), and [RELEASE_READINESS.md](RELEASE_READINESS.md).
+**Status:** Phases 0–8 + Chat-Native Media (`_meta["openai/fileParams"]`, WebP->PNG) & Direct Publishing Modes (`REVIEW` / `DIRECT` / `DRAFT_ONLY`, `28` MCP tools) merged on `main` and deployed on Render Free + Neon PostgreSQL + Backblaze B2 + Resend. See [PROJECT_STATUS.md](PROJECT_STATUS.md), [INSTALL.md](INSTALL.md), and [RELEASE_READINESS.md](RELEASE_READINESS.md).
 
 ## Vision and objectives
 

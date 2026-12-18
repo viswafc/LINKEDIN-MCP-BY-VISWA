@@ -1,11 +1,11 @@
 # HANDOVER — LINKEDIN MCP BY VISWA
 
-**Last Updated:** 2026-12-16T23:55:00+05:30  
-**Current Milestone:** Live Cloud Deployment Verified (`LINKEDIN_LIVE_PUBLISH_ENABLED=false`)  
-**Current Objective:** Await owner LinkedIn connection on `https://linkedin-mcp-by-viswa-api.onrender.com` and explicit approval for 1 live image publication before tagging `v1.0.0`  
+**Last Updated:** 2026-12-18T20:00:00+05:30  
+**Current Milestone:** Chat-Native Media & Direct Publishing Upgrade Deployed  
+**Current Objective:** Deploy `create_and_publish_post`, WebP->PNG conversion (`sharp`), `REVIEW`/`DIRECT`/`DRAFT_ONLY` publishing authorization modes, and `_meta["openai/fileParams"]` to Render, then verify live MCP schema & acceptance  
 **Current Branch / Base Branch:** `main` (PRs #3–#13 merged)  
-**Latest Local / Remote Commit:** `8e65e94` (`fix(auth): use Resend HTTPS API when smtp.resend.com is configured and guard register email failures`)  
-**Working Tree Status:** Updating final docs (`HANDOVER.md`, `RELEASE_READINESS.md`, `PROJECT_STATUS.md`, `INSTALL.md`, `README.md`)
+**Latest Local / Remote Commit:** Preparing commit & push to `main` (after `npm run check`: 26/26 files, 104/104 tests PASS)  
+**Working Tree Status:** Clean implementation verified; updating documentation before push
 
 ---
 

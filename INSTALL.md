@@ -15,7 +15,8 @@ Live Hosted Server: `https://linkedin-mcp-by-viswa-api.onrender.com`
    - Add `https://linkedin-mcp-by-viswa-api.onrender.com/mcp` in your AI client.
    - Complete OAuth login/consent in your browser.
    - Connect your LinkedIn account once on `https://linkedin-mcp-by-viswa-api.onrender.com/account` (or ask your AI to run `get_linkedin_connect_url`).
-   - Return to your AI chat to create drafts, ingest/attach images (`ingest_media_from_chat`), preview, request SHA-256 human approval, schedule, and publish.
+   - _(Optional)_ To allow one-step publishing from chat without visiting the web UI for every post, switch **AI Publishing Mode** to **Direct Publishing Mode** on `/account` (defaults to **Review Mode**, and AI clients can inspect or revoke via `get_publishing_policy` / `disable_direct_publishing`).
+   - Return to your AI chat to create drafts, attach images directly (`create_and_publish_post` / `ingest_media_from_chat` with ChatGPT `openai/fileParams`, WebP->PNG conversion, HTTPS URL, or Base64), preview, schedule, and publish.
 
 ### Client-Specific Setup
 

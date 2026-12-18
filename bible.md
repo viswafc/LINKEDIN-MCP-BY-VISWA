@@ -27,11 +27,12 @@
 - **Phase 8 (`feat/phase-8-public-distribution`):** `npm run setup`, `npm run doctor`, `CHANGELOG.md`, `PROJECT_STATUS.md`, `.github` templates, `docs/phase-8/`, Playwright + Axe browser E2E (`npm run test:e2e`), `FINAL_INTEGRATION_AUDIT.md`, `docs/qa/QA_MATRICES.md` (fixed WCAG 2.5.3 theme toggle & `datetime-local` UTC offset bug).
 
 - **Phase 4 (`feat/production-authorization-upgrade`):** Upgraded OAuth 2.1 AS to asymmetric `RS256`/`ES256` signing, AES-256-GCM encrypted `OAuthSigningKey` store, `/.well-known/jwks.json`, key rotation, RFC 7009 `/oauth/revoke`, strict redirect URI & production fail-closed checks.
+- **Cloud Delivery & Chat-Native Upgrade (`main`):** Deployed on Render Free (`https://linkedin-mcp-by-viswa-api.onrender.com`) + Neon PostgreSQL (`morning-dust-76631887`, 7 migrations applied) + Backblaze B2 (`linkedin-mcp-by-viswa-media`, private, `$0.00` caps) + Resend HTTPS API. Added `_meta["openai/fileParams"]` (`imageFile`) + `sharp` WebP->PNG conversion, `PublishingAuthorizationMode` (`REVIEW`, `DIRECT`, `DRAFT_ONLY`), `get_publishing_policy`, `disable_direct_publishing`, and `create_and_publish_post` (`28` total MCP tools).
 
 ## 4. Pending Owner Approvals & Next Action
 
-- **Owner Approval Required:** Merging `feat/production-authorization-upgrade` PR into `main`; future Docker runtime check on Docker host, production email provider setup, and public HTTPS deploy & `v1.0.0` release.
-- **Next Action for Owner:** Review the `feat/production-authorization-upgrade` PR and merge into `main` when ready.
+- **Owner Approval Required:** Switching `AI Publishing Mode` to `DIRECT` in `/account` (if one-step chat publishing is desired) and approving 1 live image publication before tagging `v1.0.0`.
+- **Next Action for Owner:** Test `create_and_publish_post` with a chat-uploaded image in ChatGPT/Claude against `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`.
 
 ## 5. Key Commands
 

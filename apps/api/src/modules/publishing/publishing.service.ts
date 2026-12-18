@@ -46,6 +46,7 @@ function toPublicationDto(
     draftVersionId: pub.draftVersionId,
     approvalId: pub.approvalId,
     status: pub.status,
+    authorizationMode: pub.authorizationMode,
     provider: pub.provider,
     providerPostId: pub.providerPostId,
     approvedText: pub.approvedText,
@@ -86,6 +87,7 @@ export function createPublishingService(deps: {
       userId: string;
       approvalId: string;
       idempotencyKey: string;
+      authorizationMode?: "REVIEW" | "DIRECT";
       correlationId?: string;
     }): Promise<PublicationSummaryDto> {
       const db = requireDb();
@@ -339,6 +341,7 @@ export function createPublishingService(deps: {
               draftVersionId: approval.draftVersionId,
               approvalId: approval.id,
               status: "PUBLISHING",
+              authorizationMode: input.authorizationMode ?? "REVIEW",
               provider: "linkedin",
               approvedText: approval.draftVersion.text,
               visibility: approval.draftVersion.visibility,
@@ -553,6 +556,128 @@ export function createPublishingService(deps: {
       });
 
       return toPublicationDto(updated);
+    },
+
+    async publishDirectDraft(input: {
+      userId: string;
+      draftId: string;
+      idempotencyKey: string;
+      correlationId?: string;
+    }): Promise<PublicationSummaryDto> {
+      const db = requireDb();
+
+      // Replay check before creating any server-issued direct-mode approval record.
+      const existingIdem = await db.idempotencyRecord.findUnique({
+        where: {
+          ownerUserId_idempotencyKey: {
+            ownerUserId: input.userId,
+            idempotencyKey: input.idempotencyKey,
+          },
+        },
+      });
+      if (existingIdem?.publicationId) {
+        const existingPub = await db.publication.findFirst({
+          where: { id: existingIdem.publicationId, ownerUserId: input.userId },
+          include: { attempts: { orderBy: { attemptNumber: "asc" } } },
+        });
+        if (existingPub) {
+          if (existingPub.draftId !== input.draftId) {
+            throw new AppError({
+              statusCode: 409,
+              code: "CONFLICT",
+              message: "Idempotency key was already used for a different draft",
+            });
+          }
+          return toPublicationDto(existingPub);
+        }
+      }
+
+      const draft = await db.postDraft.findFirst({
+        where: { id: input.draftId, ownerUserId: input.userId },
+        include: {
+          linkedAccount: true,
+          versions: {
+            orderBy: { versionNumber: "desc" },
+            take: 1,
+          },
+        },
+      });
+      const currentVersion = draft?.versions[0];
+      if (!draft || !currentVersion) {
+        throw new AppError({
+          statusCode: 404,
+          code: "NOT_FOUND",
+          message: "Draft not found",
+        });
+      }
+
+      if (draft.linkedAccount.publishingMode === "DRAFT_ONLY") {
+        throw new AppError({
+          statusCode: 403,
+          code: "FORBIDDEN",
+          message:
+            "This LinkedIn account is in Draft-Only mode. Publishing is disabled in Account settings.",
+        });
+      }
+      if (draft.linkedAccount.publishingMode !== "DIRECT") {
+        throw new AppError({
+          statusCode: 403,
+          code: "FORBIDDEN",
+          message:
+            "This LinkedIn account is in Review mode. Request and confirm human approval before publishing, or enable Direct Publishing Mode in Account settings.",
+        });
+      }
+
+      const intent = buildCanonicalIntent({
+        ownerUserId: input.userId,
+        linkedAccountId: draft.linkedAccountId,
+        providerSubject: draft.linkedAccount.providerSubject,
+        draftId: draft.id,
+        draftVersionId: currentVersion.id,
+        text: currentVersion.text,
+        visibility: currentVersion.visibility,
+        mediaAssetId: currentVersion.mediaAssetId,
+      });
+      const contentHash = computeIntentHash(intent);
+      const now = new Date();
+
+      const approval = await db.publicationApproval.create({
+        data: {
+          ownerUserId: input.userId,
+          linkedAccountId: draft.linkedAccountId,
+          draftId: draft.id,
+          draftVersionId: currentVersion.id,
+          approvedOperation: "PUBLISH_NOW",
+          approvedContentHash: contentHash,
+          approvedVisibility: currentVersion.visibility,
+          status: "PENDING",
+          approvedAt: now,
+          expiresAt: new Date(now.getTime() + 60_000),
+        },
+      });
+
+      await audit.record({
+        userId: input.userId,
+        eventType: "DIRECT_PUBLISH_AUTHORIZED",
+        actorType: "MCP_CLIENT",
+        targetResourceType: "draft",
+        targetResourceId: draft.id,
+        ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+        outcome: "SUCCESS",
+        metadata: {
+          authorizationMode: "DIRECT",
+          draftVersionId: currentVersion.id,
+          contentHash,
+        },
+      });
+
+      return this.publishApprovedDraft({
+        userId: input.userId,
+        approvalId: approval.id,
+        idempotencyKey: input.idempotencyKey,
+        authorizationMode: "DIRECT",
+        ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+      });
     },
 
     async listPublications(
