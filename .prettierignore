@@ -1,4 +1,8 @@
 node_modules
 dist
 coverage
+.internal
+artifacts
+playwright-report
+test-results
 apps/web/public/google2548e70c21f4478b.html

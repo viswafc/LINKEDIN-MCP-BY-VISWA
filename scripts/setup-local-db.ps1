@@ -5,13 +5,16 @@
 #>
 $ErrorActionPreference = "Stop"
 
-$psql = "C:\Program Files\PostgreSQL\19\bin\psql.exe"
-if (-not (Test-Path $psql)) {
-  $psqlCmd = Get-Command psql -ErrorAction SilentlyContinue
-  if (-not $psqlCmd) {
+$psqlCmd = Get-Command psql -ErrorAction SilentlyContinue
+if ($psqlCmd) {
+  $psql = $psqlCmd.Source
+} else {
+  $psql = Get-ChildItem "C:\Program Files\PostgreSQL\*\bin\psql.exe" -ErrorAction SilentlyContinue |
+    Sort-Object FullName -Descending |
+    Select-Object -First 1 -ExpandProperty FullName
+  if (-not $psql) {
     throw "psql.exe not found. Ensure PostgreSQL bin directory is installed and on PATH."
   }
-  $psql = $psqlCmd.Source
 }
 
 function New-RandomPassword {

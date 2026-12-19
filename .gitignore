@@ -43,3 +43,13 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Private agent workspace & local session artifacts
+.internal/
+.agent/
+.antigravity/
+.claude/
+artifacts/
+*.dump
+*.bak
+*.sql.bak

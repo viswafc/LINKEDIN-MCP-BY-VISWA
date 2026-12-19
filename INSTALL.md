@@ -69,7 +69,7 @@ Paste this prompt into an MCP-capable coding assistant (Cursor, Claude Code, Cod
 1. **Primary Architecture (`$0/mo`):** **Oracle Cloud Always Free** (Ampere A1 2 OCPU / 12 GB RAM, `docker-compose.yml` + `docker-compose.prod.yml` + Caddy/Nginx TLS) + **Neon Free PostgreSQL** (`1 GB`) + **Cloudflare R2 Free** (`10 GB`, zero egress) + **Resend Free** (`3,000` emails/mo).
 2. **Fallback Architecture (`$0/mo`):** **Render Free Web** (`render.yaml`, sleeps after 15m idle) + **Neon Free PostgreSQL** + **Cloudflare R2** + **Resend**.
 
-See [PRODUCTION_DEPLOYMENT_PLAN.md](PRODUCTION_DEPLOYMENT_PLAN.md) for the full deployment sequence.
+See [docs/deployment.md](docs/deployment.md) for the full deployment sequence.
 
 ---
 

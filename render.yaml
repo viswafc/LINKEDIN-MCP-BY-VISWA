@@ -1,5 +1,4 @@
-# Render Blueprint — Free Fallback Architecture (Render Free Web + External Neon Free PG + Cloudflare R2 + Resend)
-# Primary Zero-Subscription Production Architecture: Oracle Cloud Always Free (Ampere A1 2 OCPU / 12 GB RAM) + Neon/Local PG + R2 + Resend.
+# Render Blueprint — Production Web Service (Docker + External PostgreSQL + S3-Compatible Object Storage)
 services:
   - type: web
     name: linkedin-mcp-by-viswa-api
