@@ -1,0 +1,59 @@
+name: Production Database Migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type MIGRATE to apply pending Prisma migrations to production"
+        required: true
+        default: "MIGRATE"
+  push:
+    branches: ["main"]
+    paths:
+      - "prisma/migrations/**"
+      - "prisma/schema.prisma"
+
+permissions:
+  contents: read
+
+jobs:
+  migrate-production:
+    name: Apply Prisma Migrations (Production)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.confirm == 'MIGRATE'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify MIGRATE_DATABASE_URL secret is configured
+        env:
+          MIGRATE_DATABASE_URL: ${{ secrets.MIGRATE_DATABASE_URL }}
+        run: |
+          if [ -z "$MIGRATE_DATABASE_URL" ]; then
+            echo "MIGRATE_DATABASE_URL secret is not configured; skipping."
+            exit 1
+          fi
+
+      - name: Check pre-migration status
+        env:
+          MIGRATE_DATABASE_URL: ${{ secrets.MIGRATE_DATABASE_URL }}
+        run: npx prisma migrate status || true
+
+      - name: Apply pending migrations
+        env:
+          MIGRATE_DATABASE_URL: ${{ secrets.MIGRATE_DATABASE_URL }}
+        run: npx prisma migrate deploy
+
+      - name: Verify post-migration status
+        env:
+          MIGRATE_DATABASE_URL: ${{ secrets.MIGRATE_DATABASE_URL }}
+        run: npx prisma migrate status

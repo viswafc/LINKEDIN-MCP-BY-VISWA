@@ -42,3 +42,10 @@
 
 - **Milestone-Based Execution:** Group related objectives into major milestones; run targeted unit/integration checks during implementation and reserve the full suite (`format`, `lint`, `typecheck`, `test:coverage`, `test:e2e`, `npm audit`, `build`) for major milestone completion.
 - **Security & Approval Gates:** Security-sensitive changes receive immediate targeted security tests. Never skip tests, weaken assertions, expose public MCP prematurely, or enable `LINKEDIN_LIVE_PUBLISH_ENABLED=true` without explicit owner approval.
+
+## 7. Permanent Development Rule — Delivery First, Risk-Based Verification
+
+- **Eliminate Unnecessary Testing:** Do not run the full test suite or coverage after every edit; do not write tests solely to inflate coverage; do not duplicate locally checks already enforced by GitHub CI when no relevant code changed.
+- **Risk-Based Verification:** Match verification scope to the change (docs -> link/content check; UI -> visual browser check; minor code -> targeted tests; feature/security/DB -> affected functionality, migration integrity, and security verification; reserve full `verify:milestone` for major architectural changes, regressions, and final release acceptance).
+- **Prioritize Delivery & Optimize Execution:** Focus on requested features and confirmed blockers; batch edits, reuse builds/evidence, run independent tasks concurrently, and report only objective, status, completed work, blockers, deployment status, and required owner actions.
+- **Preserve Safety & Integrity:** Never compromise user data, auth/authz, credential security, production stability, migration safety, or publishing accuracy, and never claim unverified results.
