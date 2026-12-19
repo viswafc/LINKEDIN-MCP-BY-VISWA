@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "license": "MIT",
   "private": true,
-  "description": "Connect once. Manage through any compatible AI. — Phase 1 Foundation",
+  "description": "Connect once. Manage through any compatible AI. Universal, self-hostable LinkedIn MCP server.",
   "type": "module",
   "engines": {
     "node": ">=22.0.0",

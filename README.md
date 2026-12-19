@@ -1,183 +1,139 @@
-# LINKEDIN MCP BY VISWA
+<p align="center">
+  <img src="docs/assets/logo.png" alt="LINKEDIN MCP BY VISWA logo" width="88" height="88" />
+</p>
 
-**Connect once. Manage through any compatible AI.**
+<h1 align="center">LINKEDIN MCP BY VISWA</h1>
 
-An independent, chat-first, self-hostable Model Context Protocol (MCP) integration for authorized LinkedIn operations.
+<p align="center">
+  <strong>Connect once. Manage through any compatible AI.</strong>
+</p>
 
-**Author:** VISWA AG  
-**Live App:** `https://linkedin-mcp-by-viswa-api.onrender.com`  
-**Public MCP Endpoint:** `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`  
-**Release Candidate:** `v1.0.0` (MIT License)  
-**Status:** `v1.0.0` Production Release — Stitch SaaS web UI, Google Sign-In OIDC (`openid email profile`), OAuth 2.1 + PKCE, `28` MCP tools (`create_and_publish_post`, native `openai/fileParams` single & multi-image ingestion up to `20` images, WebP->PNG and PDF->PNG conversion, `REVIEW`/`DIRECT`/`DRAFT_ONLY` modes, Little Text commentary escaping) deployed on Render Free + Neon PostgreSQL + Backblaze B2 + Resend. See [PROJECT_STATUS.md](PROJECT_STATUS.md), [INSTALL.md](INSTALL.md), [RELEASE_READINESS.md](RELEASE_READINESS.md), and [v1.0.0 Release Notes](docs/RELEASE_NOTES_v1.0.0.md).
+<p align="center">
+  <a href="https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA/actions/workflows/ci.yml"><img src="https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA/releases/tag/v1.0.0"><img src="https://img.shields.io/github/v/release/viswafc/LINKEDIN-MCP-BY-VISWA" alt="Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
+</p>
 
-## Vision and objectives
+An independent, open-source, self-hostable **Model Context Protocol (MCP)** platform for authorized LinkedIn drafting, media preparation, scheduling, and publishing directly from compatible AI assistants—without exposing LinkedIn passwords or OAuth tokens to any AI client and without requiring a paid AI model API.
 
-- Enable users to manage LinkedIn content through natural-language conversations in ChatGPT, Claude, Gemini and other compatible AI clients.
-- Connect a LinkedIn account through official OAuth authorization and reuse that connection across authorized AI clients.
-- Build a provider-independent MCP server with a REST/OpenAPI fallback.
-- Avoid mandatory paid AI APIs or social media management subscriptions; hosting and platform access may still incur costs.
-- Deliver a secure, multi-user, extensible, self-hostable product with minimal web UI.
-- Demonstrate production-quality API engineering, authentication, scheduling, testing, deployment and documentation.
+- **Live Web App:** https://linkedin-mcp-by-viswa-api.onrender.com
+- **Live MCP Endpoint:** `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`
+- **Release:** [`v1.0.0`](docs/RELEASE_NOTES_v1.0.0.md) · **Author:** VISWA AG · **License:** [MIT](LICENSE)
 
-## Intended user journey
+> **Independence Notice:** This project is not affiliated with, endorsed by, or sponsored by LinkedIn, Microsoft, OpenAI, Anthropic, or Google.
 
-1. Register and authorize LinkedIn through the secure web interface.
-2. Connect an eligible AI client to the remote MCP endpoint.
-3. Ask the assistant to draft, revise, preview or schedule content.
-4. Approve the exact content and destination before publishing.
-5. Receive a verified result and inspect publishing history through chat.
-6. Revoke access or disconnect at any time.
+---
 
-Example: “Draft a professional project announcement, show me a preview, and schedule it for tomorrow at 9 AM in my timezone.”
+## Implemented Capabilities
 
-## Proposed architecture
+- **28 Scoped MCP Tools** over Streamable HTTP (`/mcp`) with OAuth 2.1 + PKCE `S256`, asymmetric `RS256`/`ES256` JWKS signing, RFC 9728 / RFC 8414 discovery, CIMD, and Dynamic Client Registration (`POST /oauth/register`). See [docs/mcp-tools.md](docs/mcp-tools.md).
+- **Three-Layer Identity Isolation:**
+  - **Application Login:** Google Sign-In OIDC (`openid email profile` only, PKCE `S256`, JWKS verification, anti-takeover auto-link guard) and Argon2id email/password sessions with CSRF protection.
+  - **LinkedIn OAuth:** Encrypted at rest with AES-256-GCM + per-record AAD (`userId|accountId|keyVersion`); tokens are never returned to AI clients.
+  - **AI-Client OAuth 2.1:** Scoped, revocable bearer grants bound to `MCP_RESOURCE_URL`.
+- **Publishing Authorization Modes:** Server-enforced `REVIEW` (default human-in-the-loop approval), `DIRECT` (explicitly user-authorized one-step publishing via `create_and_publish_post`), and `DRAFT_ONLY`.
+- **Media Pipeline & Multi-Image Publishing:** Supports chat file transfers (`_meta["openai/fileParams"]` `imageFile`/`imageFiles`), HTTPS URLs, Base64 payloads, and web uploads; converts WebP and multi-page PDFs to ordered PNGs; supports **up to 20 ordered images** per post (fail-closed if requested media fails).
+- **Caption Integrity:** Rejects content exceeding LinkedIn's `3,000`-character commentary limit, never silently truncates, escapes LinkedIn Little Text formatting safely, and records content hashes on publication receipts.
+- **Durable Scheduling:** PostgreSQL-backed scheduled posts with UTC/IANA timezone handling, atomic lease claiming (`SCHEDULED -> PROCESSING`), and automatic cancellation on draft edits or account disconnect.
+
+### Verification Distinction
+
+- **Automated / Mocked Verification:** All 28 MCP tools, OAuth 2.1 PKCE/JWKS flows, Google OIDC token validation, 10-image + PDF conversion (`multiImage.live.test.ts`), 20-image schema/service bounds, scheduling concurrency, and Playwright browser flows are verified in automated Vitest and Playwright tests.
+- **Live Verification:** Live LinkedIn OAuth (`openid`, `profile`, `email`, `w_member_social`), live text publishing, live 5-image Google Drive + PDF-to-image publishing (HTTP `201` `API_ACCEPTED_UNVERIFIED`), live Google Sign-In OAuth callback, and live ChatGPT Custom MCP Connector publishing have been verified against the hosted Render + Neon deployment. Provider API acceptance (`201`) indicates LinkedIn accepted the submission and is distinct from independent feed scraping.
+
+---
+
+## Architecture
 
 ```mermaid
-flowchart TD
-    A[ChatGPT] --> M[Remote MCP server]
-    B[Claude] --> M
-    C[Gemini-compatible client] --> M
-    D[Other AI clients] --> M
-    E[REST API adapters] --> S[Application services]
-    M --> S
-    W[Minimal onboarding UI] --> S
-    S --> P[(PostgreSQL)]
-    S --> J[Persistent job worker]
-    S --> L[Official LinkedIn API]
-    J --> L
+flowchart LR
+    AI[Compatible AI Clients<br/>ChatGPT · Claude · Cursor · VS Code · Gemini CLI] -->|Streamable HTTP /mcp + OAuth 2.1| API[Express 5 API & MCP Server<br/>apps/api]
+    Web[React 19 Control Plane<br/>apps/web] -->|Session Cookie + CSRF| API
+    API -->|Prisma ORM| PG[(PostgreSQL 16+)]
+    API -->|S3 API / Local| S3[(Object Storage)]
+    API -->|OIDC / Posts & Images APIs| LI[LinkedIn OAuth & API]
+    API -->|OIDC| GOOG[Google Sign-In]
 ```
 
-AI clients generate content; the server validates requests, enforces permissions and executes authorized operations. No separate AI model subscription is required by the core server.
+---
 
-## Planned capabilities
+## Quick Start (Hosted Service)
 
-| Capability         | Scope                                                          |
-| ------------------ | -------------------------------------------------------------- |
-| Account connection | OAuth, connection status, permissions, disconnect              |
-| Drafts             | Create, edit, preview, list and delete                         |
-| Publishing         | Approved text posts; media subject to API access               |
-| Scheduling         | Persistent jobs, rescheduling, cancellation, timezone handling |
-| Calendar           | Upcoming posts and publishing history                          |
-| Preferences        | Tone, hashtags and content preferences                         |
-| Post management    | Retrieve, edit and delete where authorized                     |
-| Analytics          | Real metrics only when permitted                               |
-| Engagement         | Comments and reactions where permitted                         |
-| Multi-user         | Isolated accounts, sessions and audit trails                   |
+1. Open your compatible AI client and add the remote MCP endpoint:
+   ```text
+   https://linkedin-mcp-by-viswa-api.onrender.com/mcp
+   ```
+2. Sign in via **Continue with Google** (or email/password) and approve OAuth consent in your browser.
+3. Connect your LinkedIn account once at https://linkedin-mcp-by-viswa-api.onrender.com/account (or ask your AI to call `get_linkedin_connect_url`).
+4. Optional: switch **AI Publishing Mode** to **Direct Publishing Mode** on `/account` if you want one-step publishing from chat (defaults to **Review Mode**).
 
-Messaging, connection management, profile editing and unrestricted analytics are not promised. LinkedIn permissions and product approvals determine what is possible. No scraping, password collection or unofficial browser automation.
+For client-specific snippets, see [INSTALL.md](INSTALL.md), [docs/integrations.md](docs/integrations.md), and [docs/examples/](docs/examples/).
 
-## AI compatibility targets
+---
 
-| Client           | Proposed integration                                                    |
-| ---------------- | ----------------------------------------------------------------------- |
-| ChatGPT          | Remote MCP / Apps SDK, subject to eligibility and distribution approval |
-| Claude           | Remote MCP connector                                                    |
-| Gemini           | MCP-compatible client or function-calling adapter                       |
-| Cursor / VS Code | MCP client integration                                                  |
-| Other agents     | MCP or REST/OpenAPI                                                     |
+## AI Client Compatibility
 
-Compatibility must be verified independently for each client. Consumer plans may restrict custom connectors.
+| Client                                  | Connection Method                                              | Status                                                                  |
+| --------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **ChatGPT** (Custom MCP Connector)      | Streamable HTTP + OAuth 2.1 (CIMD / DCR) + `openai/fileParams` | **Verified Live** (subject to ChatGPT workspace/connector availability) |
+| **Claude** (`claude.ai`, Desktop, Code) | Streamable HTTP + OAuth 2.1                                    | **Supported / Protocol Verified**                                       |
+| **Cursor**                              | Streamable HTTP + Bearer / OAuth 2.1                           | **Supported / Protocol Verified**                                       |
+| **VS Code** (Copilot MCP)               | Streamable HTTP + OAuth 2.1 (RFC 9728)                         | **Supported / Protocol Verified**                                       |
+| **Gemini CLI**                          | Streamable HTTP + OAuth                                        | **Supported / Protocol Verified**                                       |
+| **REST / OpenAPI Agents**               | `/api/v1/openapi.json`                                         | **Supported**                                                           |
 
-## Proposed MCP tools
+Not every AI client or consumer tier supports remote Streamable HTTP MCP with OAuth 2.1; refer to [docs/integrations.md](docs/integrations.md) for current platform requirements.
 
-| Domain     | Tools                                                                             |
-| ---------- | --------------------------------------------------------------------------------- |
-| Account    | connect_linkedin, get_account_info, check_permissions, disconnect_linkedin        |
-| Drafts     | create_draft, update_draft, list_drafts, preview_post, delete_draft               |
-| Publishing | upload_media, publish_post, delete_post                                           |
-| Scheduling | schedule_post, reschedule_post, cancel_scheduled_post, get_content_calendar       |
-| Management | get_publishing_history, get_post_analytics, get_activity_logs, manage_preferences |
+---
 
-Tool schemas will use validated structured inputs and outputs. Restricted tools will enforce authorization and report unavailable capabilities explicitly.
+## Self-Hosting & Local Development
 
-## Proposed technology stack
-
-TypeScript, Node.js, Express, official MCP TypeScript SDK, Streamable HTTP, REST/OpenAPI, PostgreSQL, Prisma, pg-boss, OAuth 2.0/OIDC, Zod, React, Tailwind CSS, Vitest, Supertest, MCP Inspector, Docker and GitHub Actions. Development environment: Antigravity IDE.
-
-## Security and privacy
-
-- Separate AI-client authorization from LinkedIn OAuth; least-privilege scopes.
-- Encrypt tokens at rest; never expose secrets to AI clients or logs.
-- Enforce tenant isolation and ownership checks on every operation.
-- Bind explicit approval to exact content, destination and scheduled time; invalidate approval on changes.
-- Use idempotency keys and reconciliation to prevent duplicate posts; do not blindly retry ambiguous publishing failures.
-- Apply rate limits, input validation, prompt-injection defenses and safe error handling.
-- Support revocation, expiration, account disconnection and data deletion.
-- Keep redacted audit logs and secure configuration outside Git.
-- Never claim success until the provider confirms the action.
-
-## Development roadmap
-
-- [x] Phase 0: Verify official LinkedIn API permissions, real publishing feasibility, MCP client eligibility and costs.
-- [x] Phase 1: Establish repository, architecture, TypeScript foundation and database schema/migrations.
-- [x] Phase 2: Implement user authentication, LinkedIn OAuth, encrypted token storage and live Gate C verification.
-- [ ] Phase 3: Implement drafts, previews, approvals and verified text publishing (local implementation & mocked tests complete; live Milestone 3.12 test pending owner approval).
-- [x] Phase 4: Implement authenticated MCP server (`21` tools) and OAuth 2.1 authorization hardening (local-only until HTTPS deploy).
-- [x] Phase 5: Implement cross-platform integration catalog, config generator and OpenAPI 3.1 fallback.
-- [ ] Phase 6: Implement persistent scheduling with leases, calendar/media frontend and mocked media pipeline (live external media/schedule execution disabled).
-- [ ] Phase 7: Harden multi-user security, Dockerfiles, Nginx TLS templates, observability and data deletion (Docker container runtime NOT RUN locally).
-- [ ] Phase 8: Prepare public distribution, setup/doctor scripts, templates and documentation (not published or released).
-
-## Proposed repository structure
-
-```text
-docs/
-src/
-  auth/
-  linkedin/
-  mcp/
-  drafts/
-  publishing/
-  scheduling/
-  security/
-tests/
-.github/workflows/
-README.md
-SECURITY.md
-CONTRIBUTING.md
-.env.example
-```
-
-## Testing and acceptance criteria
-
-Each phase must pass review before the next begins. Unit, integration and end-to-end tests will cover authorization, tenant isolation, token expiry, approval invalidation, scheduling across restarts, timezone handling, duplicate prevention, provider errors and MCP tool contracts. Real publishing tests require explicit authorization and verified provider responses. No fabricated metrics or placeholder functionality will be represented as working.
-
-## Installation and deployment
-
-Phase 1 provides a local TypeScript npm workspace monorepo (`apps/api`, `apps/web`, `packages/shared`) with Prisma PostgreSQL schema/migrations, a local-only MCP Streamable HTTP foundation, Docker configuration, and GitHub Actions CI.
-
-Prerequisites: Node.js `>=22.0.0`, npm `>=10.0.0`, and PostgreSQL 16+ (or Docker Desktop).
+**Prerequisites:** Node.js `>= 22.0.0`, npm `>= 10.0.0`, and PostgreSQL `16+` (or Docker).
 
 ```bash
+git clone https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA.git
+cd LINKEDIN-MCP-BY-VISWA
 npm ci
 npm run setup
-npm run db:migrate:deploy
+npx prisma generate
+npx prisma migrate deploy
 npm run doctor
 npm run dev
 ```
 
-Run quality checks across all workspaces:
+- **Web Control Plane:** `http://127.0.0.1:5173`
+- **API & Local MCP:** `http://127.0.0.1:3000/mcp`
+- **Production Docker / Cloud Guide:** [docs/deployment.md](docs/deployment.md)
 
-```bash
-npm run check
-npm run test:coverage
-```
+---
 
-See [docs/phase-8/INSTALLATION_AND_TROUBLESHOOTING.md](docs/phase-8/INSTALLATION_AND_TROUBLESHOOTING.md) and [docs/phase-1/04_LOCAL_SETUP_GUIDE.md](docs/phase-1/04_LOCAL_SETUP_GUIDE.md) for Windows, macOS, Linux, and Docker instructions. Never commit `.env` or credentials.
+## Documentation
 
-## Contribution and licensing
+| Document                                           | Topic                                                |
+| -------------------------------------------------- | ---------------------------------------------------- |
+| [INSTALL.md](INSTALL.md)                           | User onboarding & client setup                       |
+| [docs/architecture.md](docs/architecture.md)       | Monorepo topology & design decisions                 |
+| [docs/authentication.md](docs/authentication.md)   | Google Sign-In, LinkedIn OAuth, & MCP OAuth 2.1      |
+| [docs/mcp-tools.md](docs/mcp-tools.md)             | All 28 MCP tools & REST endpoints                    |
+| [docs/integrations.md](docs/integrations.md)       | AI client compatibility & setup                      |
+| [docs/publishing.md](docs/publishing.md)           | Approval modes, media pipeline, & scheduling         |
+| [docs/deployment.md](docs/deployment.md)           | Docker, Render/Neon hosting, backups, & key rotation |
+| [docs/security.md](docs/security.md)               | Threat controls, vault AAD, & fail-closed checks     |
+| [docs/development.md](docs/development.md)         | Local workflow, scripts, & test commands             |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | Common setup & OAuth diagnostics                     |
+| [CHANGELOG.md](CHANGELOG.md)                       | Version history                                      |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                 | Contribution guidelines                              |
+| [SECURITY.md](SECURITY.md)                         | Vulnerability reporting policy                       |
 
-Use focused branches, descriptive commits, reviewed pull requests and tests. Report security vulnerabilities privately to the maintainer rather than publishing secrets or exploit details in issues. Licensed under the [MIT License](LICENSE). Third-party dependencies remain subject to their respective licenses.
+---
 
-## Official references
+## Security & Privacy
 
-- [Model Context Protocol](https://modelcontextprotocol.io/)
-- [LinkedIn developer documentation](https://learn.microsoft.com/en-us/linkedin/)
-- [LinkedIn developer portal](https://www.linkedin.com/developers/)
-- [OpenAI Apps SDK](https://developers.openai.com/apps-sdk/)
-- [Anthropic documentation](https://docs.anthropic.com/)
-- [Gemini API documentation](https://ai.google.dev/gemini-api/docs)
+- LinkedIn tokens are encrypted with **AES-256-GCM** and never shared with AI clients.
+- All user data is strictly isolated per `ownerUserId`; cross-tenant access fails closed.
+- Users can revoke AI client OAuth grants, disconnect LinkedIn (which cancels pending schedules), or permanently delete their account at any time.
+- See [docs/security.md](docs/security.md) and [SECURITY.md](SECURITY.md).
 
-## Disclaimer
+## License & Attribution
 
-Independent project by VISWA AG. Not affiliated with, endorsed by or an official product of LinkedIn, Microsoft, OpenAI, Anthropic or Google. All integrations must comply with applicable platform terms and permissions.
+Licensed under the [MIT License](LICENSE). Maintained by **VISWA AG**.
