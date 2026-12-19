@@ -208,6 +208,13 @@ describe("Web Application Foundation", () => {
     });
     expect(screen.getByRole("button", { name: "Copied!" })).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("tab", { name: "Claude" }));
+    expect(screen.getByText(/Claude Desktop & Claude Code/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Cursor & VS Code" }));
+    expect(screen.getByText(/Cursor & VS Code Remote MCP/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Gemini CLI" }));
+    expect(screen.getByText(/Gemini CLI & Custom Agents/i)).toBeInTheDocument();
+
     fireEvent.click(screen.getAllByRole("button", { name: "Get Started" })[0]!);
     fireEvent.click(screen.getByRole("button", { name: /Open Config Generator/i }));
     fireEvent.click(screen.getByRole("button", { name: "Privacy Policy" }));
