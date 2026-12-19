@@ -123,6 +123,35 @@ describe.skipIf(!testDbUrl)("Google Sign-In OIDC & Account Linking", () => {
     const googleUserId = meRes.body.user.id as string;
     createdUserIds.push(googleUserId);
 
+    // Password login on Google-only account must fail cleanly without leaking account type
+    await request(appInstance.app)
+      .post("/api/v1/auth/login")
+      .send({ email: nextClaims.email, password: "SomePassword123!" })
+      .expect(401);
+
+    // Returning Google user sign-in logs into the same user
+    const returnStart = await request(appInstance.app)
+      .get("/api/v1/auth/google/start?mode=signin")
+      .expect(302);
+    const returnState = new URL(returnStart.headers["location"]!).searchParams.get("state")!;
+    const returnCb = await request(appInstance.app)
+      .get(
+        `/api/v1/auth/google/callback?code=auth-code-ret&state=${encodeURIComponent(returnState)}`,
+      )
+      .expect(302);
+    expect(returnCb.headers["location"]).toContain("/account?google=connected");
+
+    // Provider error & missing params on callback redirect safely
+    const deniedCb = await request(appInstance.app)
+      .get("/api/v1/auth/google/callback?error=access_denied")
+      .expect(302);
+    expect(deniedCb.headers["location"]).toContain("googleError=");
+
+    const missingParamsCb = await request(appInstance.app)
+      .get("/api/v1/auth/google/callback")
+      .expect(302);
+    expect(missingParamsCb.headers["location"]).toContain("googleError=");
+
     // State replay must be rejected
     const replayRes = await request(appInstance.app)
       .get(`/api/v1/auth/google/callback?code=auth-code-1&state=${encodeURIComponent(state)}`)
@@ -191,6 +220,34 @@ describe.skipIf(!testDbUrl)("Google Sign-In OIDC & Account Linking", () => {
       .set("x-csrf-token", meLinked.body.csrfToken)
       .expect(200);
     expect(unlinkRes.body.user.googleLinked).toBe(false);
+
+    // Linking a Google sub already owned by another user must fail cleanly
+    const otherGoogleSub = `google-sub-other-${randomBytes(4).toString("hex")}`;
+    nextClaims = {
+      sub: otherGoogleSub,
+      email: `other-g-${randomBytes(4).toString("hex")}@example.com`,
+      emailVerified: true,
+      displayName: "Other Google",
+    };
+    const otherStart = await request(appInstance.app)
+      .get("/api/v1/auth/google/start?mode=signin&format=json")
+      .expect(200);
+    const otherState = new URL(otherStart.body.authorizationUrl).searchParams.get("state")!;
+    const otherAgent = request.agent(appInstance.app);
+    await otherAgent
+      .get(`/api/v1/auth/google/callback?code=c-other&state=${encodeURIComponent(otherState)}`)
+      .expect(302);
+    const otherMe = await otherAgent.get("/api/v1/auth/me").expect(200);
+    createdUserIds.push(otherMe.body.user.id);
+
+    const dupLinkStart = await pwAgent
+      .get("/api/v1/auth/google/start?mode=link&format=json")
+      .expect(200);
+    const dupLinkState = new URL(dupLinkStart.body.authorizationUrl).searchParams.get("state")!;
+    const dupLinkCb = await pwAgent
+      .get(`/api/v1/auth/google/callback?code=c-dup&state=${encodeURIComponent(dupLinkState)}`)
+      .expect(302);
+    expect(decodeURIComponent(dupLinkCb.headers["location"]!)).toContain("already linked");
   });
 
   it("validates Google OIDC ID token issuer, audience, nonce, and email_verified claims", async () => {
@@ -241,9 +298,22 @@ describe.skipIf(!testDbUrl)("Google Sign-In OIDC & Account Linking", () => {
     // Note: jose createRemoteJWKSet uses global fetch; stub global fetch briefly for JWKS verification
     vi.stubGlobal("fetch", fetchMock);
     try {
+      const unconfigured = createGoogleOidcProvider(parseEnv({ NODE_ENV: "test" }));
+      expect(unconfigured.isConfigured).toBe(false);
+      expect(() =>
+        unconfigured.buildAuthorizationUrl({ state: "s", nonce: "n", codeChallenge: "c" }),
+      ).toThrow("not configured");
+
       const provider = createGoogleOidcProvider(cfg, {
         fetchImpl: fetchMock as unknown as typeof fetch,
       });
+      expect(provider.isConfigured).toBe(true);
+      const authUrl = new URL(
+        provider.buildAuthorizationUrl({ state: "s1", nonce: "n-1", codeChallenge: "cc1" }),
+      );
+      expect(authUrl.searchParams.get("scope")).toBe("openid email profile");
+      expect(authUrl.searchParams.get("prompt")).toBe("select_account");
+
       const verified = await provider.exchangeCodeAndVerifyIdToken({
         code: "c1",
         codeVerifier: "v1",
@@ -260,6 +330,114 @@ describe.skipIf(!testDbUrl)("Google Sign-In OIDC & Account Linking", () => {
           expectedNonce: "wrong-nonce",
         }),
       ).rejects.toThrow("nonce mismatch");
+
+      // Token endpoint failure -> 502 PROVIDER_ERROR
+      const errProvider = createGoogleOidcProvider(cfg, {
+        fetchImpl: (async () => new Response("bad", { status: 500 })) as unknown as typeof fetch,
+      });
+      await expect(
+        errProvider.exchangeCodeAndVerifyIdToken({
+          code: "c1",
+          codeVerifier: "v1",
+          expectedNonce: "n-1",
+        }),
+      ).rejects.toThrow("token exchange failed");
+
+      // Missing id_token -> 401 UNAUTHORIZED
+      const noTokenProvider = createGoogleOidcProvider(cfg, {
+        fetchImpl: (async () =>
+          new Response(JSON.stringify({ access_token: "a" }), {
+            status: 200,
+          })) as unknown as typeof fetch,
+      });
+      await expect(
+        noTokenProvider.exchangeCodeAndVerifyIdToken({
+          code: "c1",
+          codeVerifier: "v1",
+          expectedNonce: "n-1",
+        }),
+      ).rejects.toThrow("did not include an id_token");
+
+      // Invalid audience -> signature/claims failure
+      const badAudJwt = await makeIdToken({
+        iss: "https://accounts.google.com",
+        aud: "wrong-client-id",
+        sub: "g-123",
+        email: "user@example.com",
+        email_verified: true,
+        nonce: "n-1",
+      });
+      const makeTokenFetch = (jwt: string) =>
+        (async (url: string | URL | Request) =>
+          String(url).includes("oauth2/v3/certs")
+            ? new Response(JSON.stringify({ keys: [jwk] }), { status: 200 })
+            : new Response(JSON.stringify({ id_token: jwt }), {
+                status: 200,
+              })) as unknown as typeof fetch;
+
+      await expect(
+        createGoogleOidcProvider(cfg, {
+          fetchImpl: makeTokenFetch(badAudJwt),
+        }).exchangeCodeAndVerifyIdToken({
+          code: "c1",
+          codeVerifier: "v1",
+          expectedNonce: "n-1",
+        }),
+      ).rejects.toThrow("signature or claims validation failed");
+
+      // Missing sub/email
+      const missingSubJwt = await makeIdToken({
+        iss: "https://accounts.google.com",
+        aud: "my-google-client-id",
+        nonce: "n-1",
+        email_verified: true,
+      });
+      await expect(
+        createGoogleOidcProvider(cfg, {
+          fetchImpl: makeTokenFetch(missingSubJwt),
+        }).exchangeCodeAndVerifyIdToken({
+          code: "c1",
+          codeVerifier: "v1",
+          expectedNonce: "n-1",
+        }),
+      ).rejects.toThrow("missing required sub or email claim");
+
+      // Unverified email
+      const unverifiedJwt = await makeIdToken({
+        iss: "https://accounts.google.com",
+        aud: "my-google-client-id",
+        sub: "g-123",
+        email: "user@example.com",
+        email_verified: false,
+        nonce: "n-1",
+      });
+      await expect(
+        createGoogleOidcProvider(cfg, {
+          fetchImpl: makeTokenFetch(unverifiedJwt),
+        }).exchangeCodeAndVerifyIdToken({
+          code: "c1",
+          codeVerifier: "v1",
+          expectedNonce: "n-1",
+        }),
+      ).rejects.toThrow("not verified");
+
+      // Fallback displayName when name claim omitted
+      const noNameJwt = await makeIdToken({
+        iss: "https://accounts.google.com",
+        aud: "my-google-client-id",
+        sub: "g-124",
+        email: "fallback@example.com",
+        email_verified: true,
+        nonce: "n-1",
+      });
+      const fallbackUser = await createGoogleOidcProvider(cfg, {
+        fetchImpl: makeTokenFetch(noNameJwt),
+      }).exchangeCodeAndVerifyIdToken({
+        code: "c1",
+        codeVerifier: "v1",
+        expectedNonce: "n-1",
+      });
+      expect(fallbackUser.displayName).toBe("fallback");
     } finally {
       vi.unstubAllGlobals();
     }
