@@ -80,5 +80,21 @@ describe("Phase 5 AI Platform Interoperability & OpenAPI Fallback", () => {
         "/api/v1/publications",
       ]),
     );
+
+    const { generateClientConfig } = await import("../../src/modules/system/interoperability.js");
+    const cfg = parseEnv({
+      NODE_ENV: "test",
+      APP_BASE_URL: "http://127.0.0.1:3000",
+      SESSION_SECRET: "a".repeat(32),
+      JWT_SIGNING_SECRET: "b".repeat(32),
+      MCP_ENABLED: "true",
+      MCP_REQUIRE_AUTH: "true",
+    });
+    const snippet = generateClientConfig(cfg, "cursor", "https://custom.example.com/");
+    expect(snippet.targetFile).toBe(".cursor/mcp.json");
+    expect(JSON.stringify(snippet.configSnippet)).toContain("https://custom.example.com/mcp");
+    expect(() => generateClientConfig(cfg, "unknown-client")).toThrow(
+      /Unsupported integration client identifier/,
+    );
   });
 });
