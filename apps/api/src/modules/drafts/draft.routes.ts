@@ -32,6 +32,8 @@ export function createDraftRouter(draftService: DraftService, authService: AuthS
       text: body.text,
       visibility: body.visibility,
       ...(body.mediaAssetId !== undefined ? { mediaAssetId: body.mediaAssetId } : {}),
+      ...(body.mediaAssetIds !== undefined ? { mediaAssetIds: body.mediaAssetIds } : {}),
+      ...(body.mediaAttachments !== undefined ? { mediaAttachments: body.mediaAttachments } : {}),
       ...(req.correlationId ? { correlationId: req.correlationId } : {}),
     });
     res.status(201).json({ draft });
@@ -63,6 +65,8 @@ export function createDraftRouter(draftService: DraftService, authService: AuthS
       ...(body.text !== undefined ? { text: body.text } : {}),
       ...(body.visibility !== undefined ? { visibility: body.visibility } : {}),
       ...(body.mediaAssetId !== undefined ? { mediaAssetId: body.mediaAssetId } : {}),
+      ...(body.mediaAssetIds !== undefined ? { mediaAssetIds: body.mediaAssetIds } : {}),
+      ...(body.mediaAttachments !== undefined ? { mediaAttachments: body.mediaAttachments } : {}),
       expectedVersionCount: body.expectedVersionCount,
       ...(req.correlationId ? { correlationId: req.correlationId } : {}),
     });

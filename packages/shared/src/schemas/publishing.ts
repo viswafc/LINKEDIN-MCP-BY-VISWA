@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LINKEDIN_MAX_ALT_TEXT_LENGTH, LINKEDIN_MAX_IMAGES_PER_POST } from "../constants/index.js";
 
 export const PostVisibilitySchema = z.enum(["PUBLIC", "CONNECTIONS"]);
 export type PostVisibility = z.infer<typeof PostVisibilitySchema>;
@@ -79,11 +80,46 @@ export const MediaAssetSummarySchema = z.object({
 });
 export type MediaAssetSummaryDto = z.infer<typeof MediaAssetSummarySchema>;
 
+export const DraftMediaAttachmentInputSchema = z.object({
+  mediaAssetId: z.string().uuid(),
+  altText: z.string().trim().max(LINKEDIN_MAX_ALT_TEXT_LENGTH).nullable().optional(),
+});
+export type DraftMediaAttachmentInput = z.infer<typeof DraftMediaAttachmentInputSchema>;
+
+export const DraftMediaAttachmentSchema = z.object({
+  id: z.string().uuid().optional(),
+  mediaAssetId: z.string().uuid(),
+  position: z.number().int().nonnegative(),
+  altText: z.string().nullable().optional(),
+  mediaAsset: MediaAssetSummarySchema.nullable().optional(),
+});
+export type DraftMediaAttachmentDto = z.infer<typeof DraftMediaAttachmentSchema>;
+
+export const PublicationMediaSnapshotSchema = z.object({
+  id: z.string().uuid(),
+  mediaAssetId: z.string().uuid().nullable(),
+  position: z.number().int().nonnegative(),
+  mediaType: MediaTypeSchema,
+  mimeType: z.string(),
+  fileName: z.string(),
+  fileSizeBytes: z.number().int().positive(),
+  sha256: z.string(),
+  providerAssetUrn: z.string().nullable(),
+  altText: z.string().nullable().optional(),
+  uploadStatus: MediaUploadStatusSchema,
+});
+export type PublicationMediaSnapshotDto = z.infer<typeof PublicationMediaSnapshotSchema>;
+
 export const CreateDraftRequestSchema = z.object({
   linkedAccountId: z.string().uuid(),
   text: z.string(),
   visibility: PostVisibilitySchema.default("PUBLIC"),
   mediaAssetId: z.string().uuid().nullable().optional(),
+  mediaAssetIds: z.array(z.string().uuid()).max(LINKEDIN_MAX_IMAGES_PER_POST).optional(),
+  mediaAttachments: z
+    .array(DraftMediaAttachmentInputSchema)
+    .max(LINKEDIN_MAX_IMAGES_PER_POST)
+    .optional(),
 });
 
 export const UpdateDraftRequestSchema = z.object({
@@ -91,6 +127,11 @@ export const UpdateDraftRequestSchema = z.object({
   text: z.string().optional(),
   visibility: PostVisibilitySchema.optional(),
   mediaAssetId: z.string().uuid().nullable().optional(),
+  mediaAssetIds: z.array(z.string().uuid()).max(LINKEDIN_MAX_IMAGES_PER_POST).optional(),
+  mediaAttachments: z
+    .array(DraftMediaAttachmentInputSchema)
+    .max(LINKEDIN_MAX_IMAGES_PER_POST)
+    .optional(),
   expectedVersionCount: z.number().int().positive(),
 });
 
@@ -106,6 +147,7 @@ export const DraftVersionSchema = z.object({
   text: z.string(),
   visibility: PostVisibilitySchema,
   mediaAssetId: z.string().uuid().nullable().optional(),
+  mediaAttachments: z.array(DraftMediaAttachmentSchema).optional().default([]),
   contentHash: z.string().length(64),
   createdByUserId: z.string().uuid(),
   createdAt: z.string().datetime(),
@@ -153,6 +195,7 @@ export const PreviewResponseSchema = z.object({
   }),
   requiredPermissions: z.array(z.string()),
   mediaAsset: MediaAssetSummarySchema.nullable().optional(),
+  mediaAssets: z.array(DraftMediaAttachmentSchema).optional().default([]),
   validation: ContentValidationResultSchema,
   published: z.literal(false),
   createdAt: z.string().datetime(),
@@ -219,10 +262,14 @@ export const PublicationSummarySchema = z.object({
   idempotencyKey: z.string(),
   lastErrorCategory: z.string().nullable(),
   safeErrorMessage: z.string().nullable(),
+  requestedMediaCount: z.number().int().nonnegative().default(0),
+  uploadedMediaCount: z.number().int().nonnegative().default(0),
+  submittedMediaCount: z.number().int().nonnegative().default(0),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   publishedAt: z.string().datetime().nullable(),
   attempts: z.array(PublicationAttemptSchema).optional(),
+  mediaSnapshots: z.array(PublicationMediaSnapshotSchema).optional().default([]),
 });
 export type PublicationSummaryDto = z.infer<typeof PublicationSummarySchema>;
 

@@ -39,20 +39,20 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
   };
 
   const linkCls =
-    "text-slate-600 transition-colors hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-slate-300 dark:hover:text-blue-400";
+    "rounded-full px-3 py-1.5 font-medium text-light-on-surface-variant transition-colors hover:text-light-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:text-dark-on-surface-variant dark:hover:text-dark-primary dark:focus-visible:outline-dark-primary";
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
-      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/90 backdrop-blur-md dark:border-slate-800/90 dark:bg-slate-900/90">
+    <div className="flex min-h-screen flex-col bg-light-background font-body text-light-on-background transition-colors dark:bg-dark-background dark:text-dark-on-background">
+      <header className="sticky top-0 z-30 border-b border-light-outline-variant bg-light-surface/95 backdrop-blur-md dark:border-dark-outline-variant dark:bg-dark-surface/95">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <a
             href="/"
             onClick={(e) => handleNavClick(e, "overview", "#top")}
-            className="flex items-center gap-2.5 text-sm font-bold tracking-tight text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-white sm:text-base"
+            className="flex items-center gap-2.5 rounded-md font-headline text-sm font-bold tracking-tight text-light-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:text-dark-on-surface sm:text-base"
           >
             <span
               aria-hidden="true"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-blue-800 text-xs font-extrabold text-white shadow-xs"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-light-primary to-light-primary-container text-xs font-extrabold text-light-on-primary shadow-sm"
             >
               in
             </span>
@@ -61,7 +61,7 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
 
           <nav
             aria-label="Primary navigation"
-            className="flex flex-wrap items-center gap-3 text-sm sm:gap-4"
+            className="flex flex-wrap items-center gap-2 text-sm sm:gap-3"
           >
             <a
               href="/#features"
@@ -107,14 +107,14 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
               onClick={() => setDark((prev) => !prev)}
               aria-pressed={dark}
               title="Toggle color theme"
-              className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-blue-600 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-700 dark:text-slate-200 dark:hover:border-blue-400"
+              className="rounded-md border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-xs font-semibold text-light-on-surface transition-all hover:-translate-y-0.5 hover:bg-light-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
             >
               {dark ? "Light Mode" : "Dark Mode"}
             </button>
             <a
               href="/account"
               onClick={(e) => handleNavClick(e, "account")}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-blue-600 hover:text-blue-700 dark:border-slate-700 dark:text-slate-100 dark:hover:border-blue-400"
+              className="rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-3.5 py-1.5 text-xs font-semibold text-light-on-surface shadow-xs transition-all hover:-translate-y-0.5 hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface dark:hover:bg-dark-surface-container"
             >
               {isAuthenticated ? "Account" : "Sign In"}
             </a>
@@ -122,7 +122,7 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
               <a
                 href="/account"
                 onClick={(e) => handleNavClick(e, "account")}
-                className="rounded-md bg-blue-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                className="stitch-btn-primary rounded-full bg-light-primary px-4 py-1.5 text-xs font-semibold text-light-on-primary transition-all hover:-translate-y-0.5 hover:bg-light-primary-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container"
               >
                 Get Started
               </a>
@@ -135,10 +135,10 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
         {children}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-xs text-slate-500 dark:text-slate-400 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <footer className="border-t border-light-outline-variant bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="space-y-1">
-            <p className="font-medium text-slate-700 dark:text-slate-200">
+            <p className="font-semibold text-light-on-surface dark:text-dark-on-surface">
               {APP_NAME} · MIT License · Built by VISWA AG
             </p>
             <p>
@@ -150,14 +150,14 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
             <a
               href="/privacy"
               onClick={(e) => handleNavClick(e, "privacy")}
-              className="hover:text-blue-700 dark:hover:text-blue-400"
+              className="hover:text-light-primary dark:hover:text-dark-primary"
             >
               Privacy Policy
             </a>
             <a
               href="/terms"
               onClick={(e) => handleNavClick(e, "terms")}
-              className="hover:text-blue-700 dark:hover:text-blue-400"
+              className="hover:text-light-primary dark:hover:text-dark-primary"
             >
               Terms of Use
             </a>
@@ -165,7 +165,7 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
               href={`${REPOSITORY_URL}/blob/main/SECURITY.md`}
               target="_blank"
               rel="noreferrer"
-              className="hover:text-blue-700 dark:hover:text-blue-400"
+              className="hover:text-light-primary dark:hover:text-dark-primary"
             >
               Security Policy
             </a>
@@ -173,7 +173,7 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
               href={REPOSITORY_URL}
               target="_blank"
               rel="noreferrer"
-              className="hover:text-blue-700 dark:hover:text-blue-400"
+              className="hover:text-light-primary dark:hover:text-dark-primary"
             >
               GitHub
             </a>

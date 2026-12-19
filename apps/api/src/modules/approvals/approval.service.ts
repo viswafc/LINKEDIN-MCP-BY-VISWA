@@ -103,6 +103,9 @@ export function createApprovalService(deps: {
           versions: {
             where: { id: input.draftVersionId },
             take: 1,
+            include: {
+              mediaItems: { orderBy: { position: "asc" } },
+            },
           },
         },
       });
@@ -158,6 +161,16 @@ export function createApprovalService(deps: {
         });
       }
 
+      const versionAttachments =
+        version.mediaItems && version.mediaItems.length > 0
+          ? version.mediaItems.map((m) => ({
+              mediaAssetId: m.mediaAssetId,
+              altText: m.altText ?? null,
+            }))
+          : version.mediaAssetId
+            ? [{ mediaAssetId: version.mediaAssetId, altText: null }]
+            : [];
+
       const intent = buildCanonicalIntent({
         ownerUserId: input.userId,
         linkedAccountId: account.id,
@@ -166,7 +179,7 @@ export function createApprovalService(deps: {
         draftVersionId: version.id,
         text: version.text,
         visibility: version.visibility,
-        ...(version.mediaAssetId ? { mediaAssetId: version.mediaAssetId } : {}),
+        mediaAttachments: versionAttachments,
         ...(scheduledDate && input.intendedTimezone
           ? {
               intendedScheduledForUtc: scheduledDate.toISOString(),

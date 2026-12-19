@@ -1,5 +1,6 @@
 import type {
   ApprovalSummaryDto,
+  DraftMediaAttachmentInput,
   DraftSummaryDto,
   DraftVersionDto,
   MediaAssetSummaryDto,
@@ -34,6 +35,8 @@ export async function createDraft(
     text: string;
     visibility: PostVisibility;
     mediaAssetId?: string | null;
+    mediaAssetIds?: string[];
+    mediaAttachments?: DraftMediaAttachmentInput[];
   },
 ): Promise<DraftSummaryDto> {
   const res = await fetch("/api/v1/drafts", {
@@ -55,6 +58,8 @@ export async function updateDraft(
     text?: string;
     visibility?: PostVisibility;
     mediaAssetId?: string | null;
+    mediaAssetIds?: string[];
+    mediaAttachments?: DraftMediaAttachmentInput[];
     expectedVersionCount: number;
   },
 ): Promise<DraftSummaryDto> {
@@ -280,4 +285,34 @@ export async function completeMediaUpload(
   });
   if (!res.ok) throw new Error(await readErrorMessage(res));
   return (await res.json()) as { asset: MediaAssetSummaryDto };
+}
+
+export async function ingestMediaBatch(
+  csrfToken: string,
+  input: {
+    linkedAccountId: string;
+    items: Array<{
+      fileName: string;
+      mimeType: string;
+      base64Data?: string;
+      sourceUrl?: string;
+      altText?: string | null;
+      convertPdfToImages?: boolean;
+    }>;
+  },
+): Promise<{
+  assets: Array<{ asset: MediaAssetSummaryDto; altText: string | null }>;
+  pdfPagesConverted: number;
+}> {
+  const res = await fetch("/api/v1/media/batch", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "x-csrf-token": csrfToken },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  return (await res.json()) as {
+    assets: Array<{ asset: MediaAssetSummaryDto; altText: string | null }>;
+    pdfPagesConverted: number;
+  };
 }

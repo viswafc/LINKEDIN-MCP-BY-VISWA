@@ -1,9 +1,9 @@
 # PROJECT STATUS — LINKEDIN MCP BY VISWA
 
-**Updated:** 2026-12-16  
-**Active Branch:** `main` (`8e65e94`, PRs `#3`–`#13` merged)  
+**Updated:** 2026-12-19  
+**Active Branch:** `feat/multi-image-launch-acceptance` (branched from `main` @ `e3cff10`)  
 **Hosted URL / MCP Endpoint:** `https://linkedin-mcp-by-viswa-api.onrender.com` / `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`  
-**Safety State:** `LINKEDIN_LIVE_PUBLISH_ENABLED=false` (live publishing remains disabled until owner approves the 1 live image post test).
+**Safety State:** `LINKEDIN_LIVE_PUBLISH_ENABLED=true` on Render; `REVIEW` mode default (`DIRECT` mode requires explicit owner opt-in in `/account`).
 
 | Phase     | Objective                                                           | Status           | Evidence                                                                                                                                                   | Remaining action                                                                                  |
 | --------- | ------------------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |

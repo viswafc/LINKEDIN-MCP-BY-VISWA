@@ -1,10 +1,15 @@
-import { createHash } from "node:crypto";
-import type { PublicationStatus, PublicationSummaryDto } from "@linkedin-mcp/shared";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  LINKEDIN_MAX_IMAGES_PER_POST,
+  type PublicationStatus,
+  type PublicationSummaryDto,
+} from "@linkedin-mcp/shared";
 import {
   Prisma,
   type PrismaClient,
   type Publication,
   type PublicationAttempt,
+  type PublicationMediaSnapshot,
 } from "@prisma/client";
 import type { AppConfig } from "../../config/env.js";
 import { AppError } from "../../core/errors.js";
@@ -36,7 +41,10 @@ function toAttemptDto(a: PublicationAttempt) {
 }
 
 function toPublicationDto(
-  pub: Publication & { attempts?: PublicationAttempt[] },
+  pub: Publication & {
+    attempts?: PublicationAttempt[];
+    mediaSnapshots?: PublicationMediaSnapshot[];
+  },
 ): PublicationSummaryDto {
   return {
     id: pub.id,
@@ -55,10 +63,26 @@ function toPublicationDto(
     idempotencyKey: pub.idempotencyKey,
     lastErrorCategory: pub.lastErrorCategory,
     safeErrorMessage: pub.safeErrorMessage,
+    requestedMediaCount: pub.requestedMediaCount,
+    uploadedMediaCount: pub.uploadedMediaCount,
+    submittedMediaCount: pub.submittedMediaCount,
     createdAt: pub.createdAt.toISOString(),
     updatedAt: pub.updatedAt.toISOString(),
     publishedAt: pub.publishedAt?.toISOString() ?? null,
     ...(pub.attempts ? { attempts: pub.attempts.map(toAttemptDto) } : {}),
+    mediaSnapshots: (pub.mediaSnapshots ?? []).map((s) => ({
+      id: s.id,
+      mediaAssetId: s.mediaAssetId,
+      position: s.position,
+      mediaType: s.mediaType,
+      mimeType: s.mimeType,
+      fileName: s.fileName,
+      fileSizeBytes: s.fileSizeBytes,
+      sha256: s.sha256,
+      providerAssetUrn: s.providerAssetUrn,
+      altText: s.altText,
+      uploadStatus: s.uploadStatus,
+    })),
   };
 }
 
@@ -199,7 +223,15 @@ export function createPublishingService(deps: {
             where: { id: input.approvalId, ownerUserId: input.userId },
             include: {
               draft: true,
-              draftVersion: { include: { mediaAsset: true } },
+              draftVersion: {
+                include: {
+                  mediaAsset: true,
+                  mediaItems: {
+                    orderBy: { position: "asc" },
+                    include: { mediaAsset: true },
+                  },
+                },
+              },
               linkedAccount: { include: { credential: true } },
             },
           });
@@ -247,26 +279,61 @@ export function createPublishingService(deps: {
             });
           }
 
-          const attachedMedia = approval.draftVersion.mediaAsset;
-          let mediaAttachment: LinkedInPostMediaAttachment | undefined;
-          if (approval.draftVersion.mediaAssetId) {
+          const rawMediaEntries =
+            approval.draftVersion.mediaItems && approval.draftVersion.mediaItems.length > 0
+              ? approval.draftVersion.mediaItems.map((m) => ({
+                  mediaAssetId: m.mediaAssetId,
+                  position: m.position,
+                  altText: m.altText ?? null,
+                  mediaAsset: m.mediaAsset,
+                }))
+              : approval.draftVersion.mediaAssetId
+                ? [
+                    {
+                      mediaAssetId: approval.draftVersion.mediaAssetId,
+                      position: 0,
+                      altText: null,
+                      mediaAsset: approval.draftVersion.mediaAsset,
+                    },
+                  ]
+                : [];
+
+          if (rawMediaEntries.length > LINKEDIN_MAX_IMAGES_PER_POST) {
+            throw new AppError({
+              statusCode: 400,
+              code: "VALIDATION_ERROR",
+              message: `Post exceeds maximum supported LinkedIn image count (${LINKEDIN_MAX_IMAGES_PER_POST}).`,
+            });
+          }
+
+          const mediaAttachments: LinkedInPostMediaAttachment[] = [];
+          for (const entry of rawMediaEntries) {
+            const asset = entry.mediaAsset;
             if (
-              !attachedMedia ||
-              attachedMedia.ownerUserId !== input.userId ||
-              attachedMedia.status !== "READY" ||
-              !attachedMedia.providerAssetUrn
+              !asset ||
+              asset.ownerUserId !== input.userId ||
+              asset.status !== "READY" ||
+              !asset.providerAssetUrn
             ) {
               throw new AppError({
                 statusCode: 409,
                 code: "INVALID_STATE",
-                message: "Attached media asset is not READY for publication",
+                message: `Attached media asset at position ${entry.position + 1} is not READY for publication`,
               });
             }
-            mediaAttachment = {
-              providerAssetUrn: attachedMedia.providerAssetUrn,
-              mediaType: attachedMedia.mediaType,
-              title: attachedMedia.fileName,
-            };
+            if (rawMediaEntries.length >= 2 && asset.mediaType !== "IMAGE") {
+              throw new AppError({
+                statusCode: 400,
+                code: "VALIDATION_ERROR",
+                message: "Multi-image LinkedIn posts only support IMAGE attachments.",
+              });
+            }
+            mediaAttachments.push({
+              providerAssetUrn: asset.providerAssetUrn,
+              mediaType: asset.mediaType,
+              title: asset.fileName,
+              ...(entry.altText ? { altText: entry.altText } : {}),
+            });
           }
 
           const intent = buildCanonicalIntent({
@@ -277,9 +344,10 @@ export function createPublishingService(deps: {
             draftVersionId: approval.draftVersionId,
             text: approval.draftVersion.text,
             visibility: approval.draftVersion.visibility,
-            ...(approval.draftVersion.mediaAssetId
-              ? { mediaAssetId: approval.draftVersion.mediaAssetId }
-              : {}),
+            mediaAttachments: rawMediaEntries.map((e) => ({
+              mediaAssetId: e.mediaAssetId,
+              altText: e.altText,
+            })),
             ...(approval.intendedScheduledForUtc
               ? { intendedScheduledForUtc: approval.intendedScheduledForUtc.toISOString() }
               : {}),
@@ -347,7 +415,30 @@ export function createPublishingService(deps: {
               visibility: approval.draftVersion.visibility,
               contentHash: approval.approvedContentHash,
               idempotencyKey: input.idempotencyKey,
+              requestedMediaCount: rawMediaEntries.length,
+              uploadedMediaCount: mediaAttachments.length,
+              submittedMediaCount: 0,
+              ...(rawMediaEntries.length > 0
+                ? {
+                    mediaSnapshots: {
+                      create: rawMediaEntries.map((entry, idx) => ({
+                        id: randomUUID(),
+                        mediaAssetId: entry.mediaAssetId,
+                        position: idx,
+                        mediaType: entry.mediaAsset!.mediaType,
+                        mimeType: entry.mediaAsset!.mimeType,
+                        fileName: entry.mediaAsset!.fileName,
+                        fileSizeBytes: entry.mediaAsset!.fileSizeBytes,
+                        sha256: entry.mediaAsset!.sha256,
+                        providerAssetUrn: entry.mediaAsset!.providerAssetUrn,
+                        altText: entry.altText,
+                        uploadStatus: entry.mediaAsset!.status,
+                      })),
+                    },
+                  }
+                : {}),
             },
+            include: { mediaSnapshots: { orderBy: { position: "asc" } } },
           });
 
           const attempt = await tx.publicationAttempt.create({
@@ -373,7 +464,13 @@ export function createPublishingService(deps: {
             publication,
             attempt,
             intent,
-            media: mediaAttachment,
+            media:
+              mediaAttachments.length === 1
+                ? mediaAttachments[0]
+                : mediaAttachments.length >= 2
+                  ? mediaAttachments
+                  : undefined,
+            mediaCount: mediaAttachments.length,
             credential: account.credential,
             accountId: account.id,
           };
@@ -498,12 +595,17 @@ export function createPublishingService(deps: {
           data: {
             status: nextStatus,
             ...(outcome.kind === "PUBLISHED"
-              ? { providerPostId: outcome.providerPostId, publishedAt: completedAt }
+              ? {
+                  providerPostId: outcome.providerPostId,
+                  publishedAt: completedAt,
+                  submittedMediaCount: reservation.mediaCount,
+                }
               : {
                   lastErrorCategory: outcome.errorCategory,
                   safeErrorMessage: outcome.safeMessage,
                 }),
           },
+          include: { mediaSnapshots: { orderBy: { position: "asc" } } },
         });
 
         const attempt = await tx.publicationAttempt.update({
@@ -599,6 +701,7 @@ export function createPublishingService(deps: {
           versions: {
             orderBy: { versionNumber: "desc" },
             take: 1,
+            include: { mediaItems: { orderBy: { position: "asc" } } },
           },
         },
       });
@@ -628,6 +731,16 @@ export function createPublishingService(deps: {
         });
       }
 
+      const versionAttachments =
+        currentVersion.mediaItems && currentVersion.mediaItems.length > 0
+          ? currentVersion.mediaItems.map((m) => ({
+              mediaAssetId: m.mediaAssetId,
+              altText: m.altText ?? null,
+            }))
+          : currentVersion.mediaAssetId
+            ? [{ mediaAssetId: currentVersion.mediaAssetId, altText: null }]
+            : [];
+
       const intent = buildCanonicalIntent({
         ownerUserId: input.userId,
         linkedAccountId: draft.linkedAccountId,
@@ -636,7 +749,7 @@ export function createPublishingService(deps: {
         draftVersionId: currentVersion.id,
         text: currentVersion.text,
         visibility: currentVersion.visibility,
-        mediaAssetId: currentVersion.mediaAssetId,
+        mediaAttachments: versionAttachments,
       });
       const contentHash = computeIntentHash(intent);
       const now = new Date();
@@ -699,7 +812,10 @@ export function createPublishingService(deps: {
           ...(options.status ? { status: options.status } : {}),
           ...(options.linkedAccountId ? { linkedAccountId: options.linkedAccountId } : {}),
         },
-        include: { attempts: { orderBy: { attemptNumber: "asc" } } },
+        include: {
+          attempts: { orderBy: { attemptNumber: "asc" } },
+          mediaSnapshots: { orderBy: { position: "asc" } },
+        },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         take: limit,
         skip: offset,
@@ -711,7 +827,10 @@ export function createPublishingService(deps: {
       const db = requireDb();
       const pub = await db.publication.findFirst({
         where: { id: publicationId, ownerUserId: userId },
-        include: { attempts: { orderBy: { attemptNumber: "asc" } } },
+        include: {
+          attempts: { orderBy: { attemptNumber: "asc" } },
+          mediaSnapshots: { orderBy: { position: "asc" } },
+        },
       });
       if (!pub) {
         throw new AppError({
