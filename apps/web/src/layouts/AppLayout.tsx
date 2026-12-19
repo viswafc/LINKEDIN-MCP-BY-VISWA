@@ -38,126 +38,159 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
     onNavigate(view, hash);
   };
 
-  const linkCls =
-    "rounded-full px-3 py-1.5 font-medium text-light-on-surface-variant transition-colors hover:text-light-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:text-dark-on-surface-variant dark:hover:text-dark-primary dark:focus-visible:outline-dark-primary";
+  const navItemCls =
+    "relative z-10 rounded-full px-3.5 py-1.5 font-label text-label-lg font-semibold text-light-on-surface-variant transition-colors hover:text-light-on-surface whitespace-nowrap dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface";
 
   return (
-    <div className="flex min-h-screen flex-col bg-light-background font-body text-light-on-background transition-colors dark:bg-dark-background dark:text-dark-on-background">
-      <header className="sticky top-0 z-30 border-b border-light-outline-variant bg-light-surface/95 backdrop-blur-md dark:border-dark-outline-variant dark:bg-dark-surface/95">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+    <div className="flex min-h-screen flex-col bg-light-background font-body text-light-on-background antialiased transition-colors selection:bg-light-primary selection:text-light-on-primary dark:bg-dark-background dark:text-dark-on-background">
+      {/* Sticky Header (Exact Stitch Layout) */}
+      <header className="sticky top-0 z-40 border-b border-light-outline-variant bg-light-surface/95 backdrop-blur-md dark:border-dark-outline-variant dark:bg-dark-surface/95">
+        <div className="mx-auto flex h-[72px] max-w-[1200px] items-center justify-between gap-gutter-sm px-gutter-md md:px-page-margin">
+          {/* Brand Mark with Exact Owner Logo */}
           <a
             href="/"
             onClick={(e) => handleNavClick(e, "overview", "#top")}
-            className="flex items-center gap-2.5 rounded-md font-headline text-sm font-bold tracking-tight text-light-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:text-dark-on-surface sm:text-base"
+            className="inline-flex min-w-0 items-center gap-gutter-sm rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:focus-visible:ring-dark-primary"
           >
-            <span
-              aria-hidden="true"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-light-primary to-light-primary-container text-xs font-extrabold text-light-on-primary shadow-sm"
-            >
-              in
+            <img
+              src="/images/logo.png"
+              alt="LinkedIn MCP logo"
+              className="h-9 w-9 shrink-0 rounded-md object-cover shadow-sm"
+            />
+            <span className="truncate font-headline text-label-lg font-semibold tracking-tight text-light-on-surface dark:text-dark-on-surface">
+              LINKEDIN MCP
             </span>
-            <span>{APP_NAME}</span>
           </a>
 
+          {/* Primary Navigation */}
           <nav
             aria-label="Primary navigation"
-            className="flex flex-wrap items-center gap-2 text-sm sm:gap-3"
+            className="flex flex-wrap items-center gap-gutter-xs"
           >
-            <a
-              href="/#features"
-              onClick={(e) => handleNavClick(e, "overview", "#features")}
-              className={linkCls}
-            >
-              Features
-            </a>
-            <a
-              href="/#how-it-works"
-              onClick={(e) => handleNavClick(e, "overview", "#how-it-works")}
-              className={linkCls}
-            >
-              How It Works
-            </a>
-            <a
-              href="/integrations"
-              onClick={(e) => handleNavClick(e, "integrations")}
-              className={linkCls}
-            >
-              AI Integrations
-            </a>
-            <a
-              href="/#security"
-              onClick={(e) => handleNavClick(e, "overview", "#security")}
-              className={linkCls}
-            >
-              Security
-            </a>
-            <a
-              href={`${REPOSITORY_URL}#readme`}
-              target="_blank"
-              rel="noreferrer"
-              className={linkCls}
-            >
-              Documentation
-            </a>
-            <a href={REPOSITORY_URL} target="_blank" rel="noreferrer" className={linkCls}>
-              GitHub
-            </a>
-            <button
-              type="button"
-              onClick={() => setDark((prev) => !prev)}
-              aria-pressed={dark}
-              title="Toggle color theme"
-              className="rounded-md border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-xs font-semibold text-light-on-surface transition-all hover:-translate-y-0.5 hover:bg-light-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
-            >
-              {dark ? "Light Mode" : "Dark Mode"}
-            </button>
-            <a
-              href="/account"
-              onClick={(e) => handleNavClick(e, "account")}
-              className="rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-3.5 py-1.5 text-xs font-semibold text-light-on-surface shadow-xs transition-all hover:-translate-y-0.5 hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface dark:hover:bg-dark-surface-container"
-            >
-              {isAuthenticated ? "Account" : "Sign In"}
-            </a>
-            {!isAuthenticated && (
+            <div className="hidden items-center rounded-full border border-light-outline-variant/60 bg-light-surface-container/80 p-1 dark:border-dark-outline-variant/60 dark:bg-dark-surface-container/80 lg:flex">
+              <a
+                href="/#capabilities"
+                onClick={(e) => handleNavClick(e, "overview", "#capabilities")}
+                className="relative z-10 rounded-full bg-light-primary px-3.5 py-1.5 font-label text-label-lg font-semibold text-light-on-primary shadow-sm whitespace-nowrap dark:bg-dark-primary dark:text-dark-on-primary"
+              >
+                Features
+              </a>
+              <a
+                href="/#how-it-works"
+                onClick={(e) => handleNavClick(e, "overview", "#how-it-works")}
+                className={navItemCls}
+              >
+                How It Works
+              </a>
+              <a
+                href="/integrations"
+                onClick={(e) => handleNavClick(e, "integrations")}
+                className={navItemCls}
+              >
+                AI Integrations
+              </a>
+              <a
+                href="/#security"
+                onClick={(e) => handleNavClick(e, "overview", "#security")}
+                className={navItemCls}
+              >
+                Security
+              </a>
+              <a
+                href={`${REPOSITORY_URL}#readme`}
+                target="_blank"
+                rel="noreferrer"
+                className={navItemCls}
+              >
+                Documentation
+              </a>
+            </div>
+
+            {/* Action Cluster */}
+            <div className="flex shrink-0 items-center gap-gutter-sm">
+              <button
+                type="button"
+                onClick={() => setDark((prev) => !prev)}
+                aria-pressed={dark}
+                aria-label={dark ? "Light Mode" : "Dark Mode"}
+                title="Toggle color theme"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface transition-all hover:-translate-y-0.5 hover:bg-light-surface-container active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
+              >
+                {dark ? (
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-current">
+                    <path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0V3a1 1 0 0 1 1-1Zm0 17a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0v-2a1 1 0 0 1 1-1ZM4.22 5.64a1 1 0 0 1 1.42 0l1.41 1.41a1 1 0 1 1-1.41 1.42L4.22 7.05a1 1 0 0 1 0-1.41Zm12.73 12.72a1 1 0 0 1 1.41 0l1.42 1.42a1 1 0 0 1-1.42 1.41l-1.41-1.41a1 1 0 0 1 0-1.42ZM2 12a1 1 0 0 1 1-1h2a1 1 0 1 1 0 2H3a1 1 0 0 1-1-1Zm16 0a1 1 0 0 1 1-1h2a1 1 0 1 1 0 2h-2a1 1 0 0 1-1-1Zm-11.95 6.36a1 1 0 0 1 0 1.42l-1.41 1.41a1 1 0 0 1-1.42-1.41l1.42-1.42a1 1 0 0 1 1.41 0Zm12.73-12.72a1 1 0 0 1 0 1.41l-1.42 1.42a1 1 0 0 1-1.41-1.42l1.41-1.41a1 1 0 0 1 1.42 0Z" />
+                  </svg>
+                ) : (
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-current">
+                    <path d="M12.1 22c-5.5 0-10-4.5-10-10 0-4.7 3.2-8.7 7.8-9.7a1 1 0 0 1 1.1 1.4A7.5 7.5 0 0 0 19.3 14a1 1 0 0 1 1.4 1.1A10 10 0 0 1 12.1 22Z" />
+                  </svg>
+                )}
+                <span className="sr-only">{dark ? "Light Mode" : "Dark Mode"}</span>
+              </button>
+
               <a
                 href="/account"
                 onClick={(e) => handleNavClick(e, "account")}
-                className="stitch-btn-primary rounded-full bg-light-primary px-4 py-1.5 text-xs font-semibold text-light-on-primary transition-all hover:-translate-y-0.5 hover:bg-light-primary-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container"
+                className="hidden items-center justify-center gap-gutter-xs rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-2 font-label text-label-lg font-semibold text-light-on-surface shadow-sm whitespace-nowrap transition-all hover:-translate-y-0.5 hover:bg-light-surface-container-low active:translate-y-0 dark:border-dark-outline-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface dark:hover:bg-dark-surface-container sm:inline-flex"
               >
-                Get Started
+                <span
+                  className="material-symbols-outlined text-[18px] text-light-secondary dark:text-dark-secondary"
+                  aria-hidden="true"
+                >
+                  login
+                </span>
+                <span>{isAuthenticated ? "Account" : "Sign In"}</span>
               </a>
-            )}
+
+              {!isAuthenticated && (
+                <a
+                  href="/account"
+                  onClick={(e) => handleNavClick(e, "account")}
+                  className="stitch-btn-primary inline-flex items-center justify-center gap-gutter-xs rounded-full bg-light-primary px-gutter-md py-2 font-label text-label-lg font-semibold text-light-on-primary shadow-md whitespace-nowrap transition-all hover:-translate-y-0.5 hover:bg-light-primary-container active:translate-y-0 dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container sm:px-gutter-lg"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    bolt
+                  </span>
+                  <span>Get Started</span>
+                </a>
+              )}
+            </div>
           </nav>
         </div>
       </header>
 
-      <main id="top" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+      <main
+        id="top"
+        className="mx-auto w-full max-w-[1200px] flex-1 px-gutter-md py-8 md:px-page-margin"
+      >
         {children}
       </main>
 
-      <footer className="border-t border-light-outline-variant bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="space-y-1">
-            <p className="font-semibold text-light-on-surface dark:text-dark-on-surface">
+      {/* Footer (Exact Stitch Layout) */}
+      <footer className="border-t border-light-outline-variant bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container">
+        <div className="mx-auto flex max-w-[1200px] flex-col items-start justify-between gap-gutter-md px-gutter-md py-gutter-xl md:flex-row md:items-center md:px-page-margin">
+          <div className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-lg font-semibold text-light-on-surface dark:text-dark-on-surface">
               {APP_NAME} · MIT License · Built by VISWA AG
-            </p>
-            <p>
+            </span>
+            <span className="font-body text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Independent open-source MCP server. Not affiliated with LinkedIn, Microsoft, OpenAI,
               Anthropic, or Google.
-            </p>
+            </span>
           </div>
-          <div className="flex flex-wrap items-center gap-4">
+
+          <div className="flex flex-wrap items-center gap-gutter-lg">
             <a
               href="/privacy"
               onClick={(e) => handleNavClick(e, "privacy")}
-              className="hover:text-light-primary dark:hover:text-dark-primary"
+              className="font-label text-label-md font-semibold text-light-on-surface-variant hover:text-light-primary dark:text-dark-on-surface-variant dark:hover:text-dark-primary"
             >
               Privacy Policy
             </a>
             <a
               href="/terms"
               onClick={(e) => handleNavClick(e, "terms")}
-              className="hover:text-light-primary dark:hover:text-dark-primary"
+              className="font-label text-label-md font-semibold text-light-on-surface-variant hover:text-light-primary dark:text-dark-on-surface-variant dark:hover:text-dark-primary"
             >
               Terms of Use
             </a>
@@ -165,7 +198,7 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
               href={`${REPOSITORY_URL}/blob/main/SECURITY.md`}
               target="_blank"
               rel="noreferrer"
-              className="hover:text-light-primary dark:hover:text-dark-primary"
+              className="font-label text-label-md font-semibold text-light-on-surface-variant hover:text-light-primary dark:text-dark-on-surface-variant dark:hover:text-dark-primary"
             >
               Security Policy
             </a>
@@ -173,7 +206,7 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
               href={REPOSITORY_URL}
               target="_blank"
               rel="noreferrer"
-              className="hover:text-light-primary dark:hover:text-dark-primary"
+              className="font-label text-label-md font-semibold text-light-on-surface-variant hover:text-light-primary dark:text-dark-on-surface-variant dark:hover:text-dark-primary"
             >
               GitHub
             </a>
