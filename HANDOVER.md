@@ -1,30 +1,31 @@
 # HANDOVER — LINKEDIN MCP BY VISWA
 
-**Last Updated:** 2026-12-19T13:55:00+05:30  
-**Current Milestone:** v1.0.0 — Production Recovery & Final Release Acceptance (`main` @ `f90be52`)  
-**Current Objective:** Apply `20261219000000_multi_image_publishing` to Neon production via `.github/workflows/migrate-production.yml`, verify `/api/v1/drafts`, `/api/v1/publications`, and `/publishing` return `200`, and complete final release acceptance checks.  
+**Last Updated:** 2026-12-19T13:59:00+05:30  
+**Current Milestone:** v1.0.0 — Production Recovery & Final Release Acceptance (`main` @ `2baf407`)  
+**Current Objective:** Await owner authorization for the controlled 10-image live acceptance post, Resend custom domain verification (`EMAIL_FROM`), and final `v1.0.0` Git tag / GitHub Release.  
 **Current Branch / Base Branch:** `main`  
-**Development Workflow:** Follow **Section 7 (Permanent Development Rule — Delivery First, Risk-Based Verification)** in `bible.md` (targeted risk-based verification; no redundant full-suite/coverage runs).
+**Development Workflow:** Follow **Section 7 (Permanent Development Rule — Delivery First, Risk-Based Verification)** in `bible.md`.
 
 ---
 
-## Implementation & Deployment State
+## Verified Production State (`https://linkedin-mcp-by-viswa-api.onrender.com`)
 
-- **Live Production (`https://linkedin-mcp-by-viswa-api.onrender.com`):**
-  - Deployed `v1.0.0` (`28` MCP tools, Stitch Editorial Crimson & Charcoal UI, multi-image `<= 20` + PDF-to-PNG conversion).
-  - Homepage (`/`) and Account (`/account`) verified live in Chrome; `/account` shows LinkedIn `CONNECTED`, `Direct Publishing Mode`, and `ChatGPT` authorized.
-  - **Active Production Blocker:** `GET /api/v1/drafts` and `GET /api/v1/publications` return `500` until `20261219000000_multi_image_publishing` is applied to Neon `linkedin_mcp` (`production` branch).
-- **Schema Migration Automation (`.github/workflows/migrate-production.yml`):**
-  - Runs `npx prisma migrate status` -> `npx prisma migrate deploy` -> `npx prisma migrate status` using protected GitHub Actions secret `MIGRATE_DATABASE_URL` on `workflow_dispatch` or `main` pushes touching `prisma/`.
-  - **Failure Recovery & Rollback:** If a migration fails mid-way, inspect `_prisma_migrations` in Neon (`production`), restore from Neon point-in-time recovery (PITR) or roll back Render to the prior schema-compatible commit before serving traffic, and resolve failed migration state with `npx prisma migrate resolve` only after verifying schema state.
+- **Database Migration (`20261219000000_multi_image_publishing`):** Applied to Neon `linkedin_mcp` (`production` branch) via GitHub Actions workflow `.github/workflows/migrate-production.yml` (Run `50464372952`, `33s`, PASS) using protected repository secret `MIGRATE_DATABASE_URL`.
+- **Live Browser & API Verification (2026-12-19):**
+  - `/` (`v1.0.0`, `28` MCP tools, Stitch UI + hero image + dark mode): **PASS**
+  - `/account` (LinkedIn `CONNECTED`, `Direct Publishing Mode`, `ChatGPT` OAuth 2.1 authorized): **PASS**
+  - `/publishing` (`GET /api/v1/drafts?status=ACTIVE` -> `200`, `GET /api/v1/publications` -> `200`, 2 existing drafts & 3 `PUBLISHED` posts intact, test draft create/reload/archive verified, `0 / 20` multi-image/PDF UI rendered): **PASS**
+  - `/privacy` & `/terms`: **HTTP 200**, zero console errors.
+- **Migration Failure Recovery & Rollback Policy:**
+  - `.github/workflows/migrate-production.yml` runs `prisma migrate status` -> `prisma migrate deploy` -> `prisma migrate status` automatically on `main` pushes touching `prisma/` or manually via `workflow_dispatch`.
+  - If a migration fails, inspect `_prisma_migrations` in Neon (`production`), restore via Neon PITR or roll back Render to the prior schema-compatible commit, and reconcile with `prisma migrate resolve` only after verifying schema state.
 - **Credential Hygiene:**
   - Tracked repository files scanned via `git grep` and Gitleaks CI (`Secret Scan` PASS). Never include passwords, session cookies, tokens, or connection strings in chat reports, handover files, or browser QA summaries.
-  - Owner action recommended after acceptance: rotate the test account password if shared during QA and verify a custom domain in Resend (`EMAIL_FROM`) to lift the `onboarding@resend.dev` sandbox restriction.
 
 ---
 
 ## Pending Owner Actions Before `v1.0.0` Tag
 
-1. Refresh the `LINKEDIN MCP BY VISWA` connector in ChatGPT (**Settings -> Apps & Connectors**) and execute the **10-image live acceptance post** when ready.
-2. Verify a custom domain + SPF/DKIM/DMARC records in Resend and update `EMAIL_FROM` on Render (for public user email delivery).
-3. Approve creating the `v1.0.0` Git tag and GitHub Release.
+1. **Optional Password Rotation:** Rotate the test user password if desired before public launch.
+2. **Public Email Delivery:** Verify a custom domain + SPF/DKIM/DMARC DNS records in Resend and set `EMAIL_FROM` on Render (`onboarding@resend.dev` sandbox restricts delivery to the Resend account owner's email).
+3. **10-Image Live Acceptance Post & `v1.0.0` Release:** Refresh the `LINKEDIN MCP BY VISWA` connector in ChatGPT (**Settings -> Apps & Connectors**) and authorize publishing the controlled 10-image acceptance post, then approve creating the `v1.0.0` Git tag and GitHub Release.

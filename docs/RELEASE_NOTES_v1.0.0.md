@@ -9,6 +9,7 @@
 
 ## Highlights
 
+- **Stitch Production Interface:** Editorial Crimson & Charcoal design system (`Outfit`, `Geist`, `Geist Mono`, dark mode `#0B1322`, tactile 3D pill CTAs, and 3D architecture/security visuals) across landing, auth, and publishing surfaces.
 - **28 Authenticated MCP Tools:** Complete LinkedIn workflow over Streamable HTTP (`/mcp`) including `create_and_publish_post`, `ingest_media_from_chat`, `attach_media_to_draft` (replace, append, reorder, remove), `get_publishing_policy`, `disable_direct_publishing`, draft versioning, previews, human approvals, and persistent scheduling.
 - **Multi-Image LinkedIn Publishing (Up to 20 Images):** Official LinkedIn Posts `MultiImage` API (`content.multiImage.images`) supporting 2–20 ordered images per post (with optional `altText`) alongside single-image (`content.media.id`) and text-only posts, immutable `PublicationMediaSnapshot` history, and partial-failure rollback.
 - **Native Chat Multi-File & PDF Support:** Supports ChatGPT `_meta["openai/fileParams"]` (`imageFile` and `imageFiles`), batch `mediaItems`/`items`, HTTPS image URLs, Base64 payloads, WebP-to-PNG conversion via `sharp`, and Apache-2.0/MIT PDF-to-PNG page conversion via `pdfjs-dist` + `@napi-rs/canvas` (up to 20 pages, 25 MB max).
