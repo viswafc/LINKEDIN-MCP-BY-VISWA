@@ -20,7 +20,7 @@ Live Hosted Server: `https://linkedin-mcp-by-viswa-api.onrender.com`
 
 ### Client-Specific Setup
 
-- **ChatGPT (Custom MCP Connector):** Add `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`. Supports OAuth 2.1 with CIMD (`client_id_metadata_document_supported: true`) and DCR fallback (`/oauth/register`).
+- **ChatGPT (Custom MCP Connector):** Add `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`. Supports OAuth 2.1 with CIMD (`client_id_metadata_document_supported: true`) and DCR fallback (`/oauth/register`). **Note:** If you connected before `c54fa6d` and ChatGPT still shows only `base64Data`/`sourceUrl` on `ingest_media_from_chat`, click **Refresh** (or delete and re-add the connector) in **Settings -> Apps & Connectors** so ChatGPT drops its cached tool schema and loads `create_and_publish_post` + `imageFile` (`_meta["openai/fileParams"]`).
 - **Claude (`claude.ai` Custom Connector / Claude Desktop / Claude Code):**
   - Web custom connector: `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`
   - Claude Code: `claude mcp add --transport http linkedin-mcp https://linkedin-mcp-by-viswa-api.onrender.com/mcp`
