@@ -116,9 +116,15 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
                 title="Toggle color theme"
                 className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface transition-all hover:-translate-y-0.5 hover:bg-light-surface-container active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
               >
-                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                  {dark ? "light_mode" : "dark_mode"}
-                </span>
+                {dark ? (
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-current">
+                    <path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0V3a1 1 0 0 1 1-1Zm0 17a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0v-2a1 1 0 0 1 1-1ZM4.22 5.64a1 1 0 0 1 1.42 0l1.41 1.41a1 1 0 1 1-1.41 1.42L4.22 7.05a1 1 0 0 1 0-1.41Zm12.73 12.72a1 1 0 0 1 1.41 0l1.42 1.42a1 1 0 0 1-1.42 1.41l-1.41-1.41a1 1 0 0 1 0-1.42ZM2 12a1 1 0 0 1 1-1h2a1 1 0 1 1 0 2H3a1 1 0 0 1-1-1Zm16 0a1 1 0 0 1 1-1h2a1 1 0 1 1 0 2h-2a1 1 0 0 1-1-1Zm-11.95 6.36a1 1 0 0 1 0 1.42l-1.41 1.41a1 1 0 0 1-1.42-1.41l1.42-1.42a1 1 0 0 1 1.41 0Zm12.73-12.72a1 1 0 0 1 0 1.41l-1.42 1.42a1 1 0 0 1-1.41-1.42l1.41-1.41a1 1 0 0 1 1.42 0Z" />
+                  </svg>
+                ) : (
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-current">
+                    <path d="M12.1 22c-5.5 0-10-4.5-10-10 0-4.7 3.2-8.7 7.8-9.7a1 1 0 0 1 1.1 1.4A7.5 7.5 0 0 0 19.3 14a1 1 0 0 1 1.4 1.1A10 10 0 0 1 12.1 22Z" />
+                  </svg>
+                )}
                 <span className="sr-only">{dark ? "Light Mode" : "Dark Mode"}</span>
               </button>
 
