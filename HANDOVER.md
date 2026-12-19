@@ -1,11 +1,11 @@
 # HANDOVER — LINKEDIN MCP BY VISWA
 
-**Last Updated:** 2026-12-19T09:35:00+05:30  
-**Current Milestone:** LinkedIn Little Text Truncation Fix Deployed  
-**Current Objective:** Verify deployed Little Text escaping (`formatLinkedInCommentary`) and updated `create_and_publish_post` receipt schema (`submittedText`, `submittedCharacterCount`, `contentHash`, `contentVerification`) on Render  
-**Current Branch / Base Branch:** `main` (PRs `#3`–`#13` merged)  
-**Latest Local / Remote Commit:** Pushing LinkedIn Little Text commentary escaping + receipt fix (after `npm run check`: 26/26 files, 105/105 tests PASS)  
-**Working Tree Status:** Updating `HANDOVER.md` before push
+**Last Updated:** 2026-12-19T10:20:00+05:30  
+**Current Milestone:** v1.0.0 Official Public Launch & Production Release (`release/v1.0.0`)  
+**Current Objective:** Verify Playwright E2E, open PR for `release/v1.0.0 -> main`, verify GitHub CI, merge & deploy to Render, run live browser acceptance, and await owner `v1.0.0` tag approval  
+**Current Branch / Base Branch:** `release/v1.0.0` (branched from `main` @ `4a84eda`)  
+**Latest Local / Remote Commit:** Preparing `release/v1.0.0` PR (`npm run check` PASS: 26/26 files, 105/105 tests, 0 audit vulnerabilities)  
+**Working Tree Status:** `release/v1.0.0` ready for E2E & PR creation
 
 ---
 

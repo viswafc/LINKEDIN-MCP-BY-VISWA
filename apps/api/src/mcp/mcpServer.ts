@@ -229,11 +229,12 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
         },
         database: { status: dbStatus },
         linkedin: {
-          available: false,
+          available: config.linkedinConfigured && config.LINKEDIN_LIVE_PUBLISH_ENABLED,
           oauthConfigured: config.linkedinConfigured,
+          livePublishEnabled: config.LINKEDIN_LIVE_PUBLISH_ENABLED,
           message: config.LINKEDIN_LIVE_PUBLISH_ENABLED
-            ? "LinkedIn publishing flag is enabled locally."
-            : "Live LinkedIn publishing is disabled by default (LINKEDIN_LIVE_PUBLISH_ENABLED=false); drafting, previews, approvals, and mocked verification are operational.",
+            ? "LinkedIn OAuth and live publishing are configured and enabled."
+            : "Live LinkedIn publishing is disabled by configuration (LINKEDIN_LIVE_PUBLISH_ENABLED=false).",
         },
         timestamp: new Date().toISOString(),
       };

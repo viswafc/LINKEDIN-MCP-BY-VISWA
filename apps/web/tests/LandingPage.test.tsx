@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
 import { LandingPage } from "../src/pages/LandingPage.js";
+import { PrivacyPolicyPage, TermsOfUsePage } from "../src/pages/LegalPages.js";
 
 describe("Web Application Foundation", () => {
   it("renders loading state, accessible navigation, and live backend connectivity", async () => {
@@ -56,7 +57,7 @@ describe("Web Application Foundation", () => {
     });
 
     expect(screen.getByText("Ready")).toBeInTheDocument();
-    expect(screen.getByText("Not Yet Implemented")).toBeInTheDocument();
+    expect(screen.getByText("Not Configured")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Connect LinkedIn/i })).not.toBeInTheDocument();
 
     vi.unstubAllGlobals();
@@ -134,7 +135,7 @@ describe("Web Application Foundation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => {
-      expect(screen.getByText("Not Configured")).toBeInTheDocument();
+      expect(screen.getAllByText("Not Configured").length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getByText("Disabled")).toBeInTheDocument();
 
@@ -143,6 +144,177 @@ describe("Web Application Foundation", () => {
       expect(screen.getByText("Unavailable")).toBeInTheDocument();
     });
 
+    vi.unstubAllGlobals();
+  });
+
+  it("handles interactive landing CTAs, clipboard copy, and live-enabled system status", async () => {
+    const onNavigate = vi.fn();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/system/info")) {
+          return new Response(
+            JSON.stringify({
+              name: "LINKEDIN MCP BY VISWA",
+              tagline: "Your LinkedIn. Your AI. Your control.",
+              version: "1.0.0",
+              phase: "v1.0.0 — Production Release",
+              environment: "production",
+              capabilities: {
+                implemented: ["rest-health-liveness", "linkedin-oauth2", "mcp-streamable-http"],
+                linkedinIntegration: {
+                  available: true,
+                  oauthConfigured: true,
+                  livePublishEnabled: true,
+                  message: "Connected and live publishing enabled",
+                },
+              },
+              mcp: {
+                enabled: true,
+                transport: "streamable-http",
+                mode: "authenticated-oauth21",
+                toolCount: 28,
+                endpointPath: "/mcp",
+              },
+              timestamp: new Date().toISOString(),
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            status: "ready",
+            checks: { database: "up" },
+            timestamp: new Date().toISOString(),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+
+    render(<LandingPage onNavigate={onNavigate} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Connected \(v1\.0\.0\)/)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy MCP URL" }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByRole("button", { name: "Copied!" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Get Started" })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: /Open Config Generator/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Privacy Policy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Terms of Use" }));
+
+    expect(onNavigate).toHaveBeenCalledWith("account");
+    expect(onNavigate).toHaveBeenCalledWith("integrations");
+    expect(onNavigate).toHaveBeenCalledWith("privacy");
+    expect(onNavigate).toHaveBeenCalledWith("terms");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("renders PrivacyPolicyPage and TermsOfUsePage with navigation actions", () => {
+    const onBackHome = vi.fn();
+    const { rerender } = render(<PrivacyPolicyPage onBackHome={onBackHome} />);
+    expect(screen.getByRole("heading", { name: "Privacy Policy" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Back to Home/i }));
+    expect(onBackHome).toHaveBeenCalledTimes(1);
+
+    rerender(<TermsOfUsePage onBackHome={onBackHome} />);
+    expect(screen.getByRole("heading", { name: "Terms of Use" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Back to Home/i }));
+    expect(onBackHome).toHaveBeenCalledTimes(2);
+  });
+
+  it("navigates across /, /integrations, /privacy, /terms, and /account via App header and footer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/system/info")) {
+          return new Response(
+            JSON.stringify({
+              name: "LINKEDIN MCP BY VISWA",
+              tagline: "Your LinkedIn. Your AI. Your control.",
+              version: "1.0.0",
+              phase: "v1.0.0 — Production Release",
+              environment: "test",
+              capabilities: {
+                implemented: ["rest-health-liveness"],
+                linkedinIntegration: {
+                  available: true,
+                  oauthConfigured: true,
+                  livePublishEnabled: false,
+                  message: "Configured",
+                },
+              },
+              mcp: {
+                enabled: true,
+                transport: "streamable-http",
+                mode: "authenticated-oauth21",
+                toolCount: 28,
+                endpointPath: "/mcp",
+              },
+              timestamp: new Date().toISOString(),
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (url.includes("/health/ready")) {
+          return new Response(
+            JSON.stringify({
+              status: "ready",
+              checks: { database: "up" },
+              timestamp: new Date().toISOString(),
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "No" } }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText(/Connected \(v1\.0\.0\)/)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("link", { name: "Privacy Policy" }));
+    expect(screen.getByRole("heading", { name: "Privacy Policy" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "Terms of Use" }));
+    expect(screen.getByRole("heading", { name: "Terms of Use" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "AI Integrations" }));
+    expect(window.location.pathname).toBe("/integrations");
+
+    fireEvent.click(screen.getByRole("link", { name: "Features" }));
+    expect(window.location.pathname).toBe("/");
+
+    fireEvent.click(screen.getByRole("link", { name: "How It Works" }));
+    fireEvent.click(screen.getByRole("link", { name: "Security" }));
+    fireEvent.click(screen.getByRole("button", { name: /Dark Mode|Light Mode/ }));
+    fireEvent.click(screen.getByRole("link", { name: "Get Started" }));
+    expect(window.location.pathname).toBe("/account");
+
+    window.history.pushState(null, "", "/privacy");
+    fireEvent(window, new PopStateEvent("popstate"));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Privacy Policy" })).toBeInTheDocument();
+    });
+
+    window.history.pushState(null, "", "/");
     vi.unstubAllGlobals();
   });
 });

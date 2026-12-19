@@ -65,7 +65,8 @@ describe("Backend REST & Security Foundation", () => {
     expect(res.body.capabilities.linkedinIntegration).toEqual({
       available: false,
       oauthConfigured: false,
-      message: expect.stringContaining("Phase 3"),
+      livePublishEnabled: false,
+      message: expect.stringContaining("LinkedIn OAuth is not configured"),
     });
 
     const configuredApp = createApp({

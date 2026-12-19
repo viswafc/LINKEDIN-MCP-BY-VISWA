@@ -119,4 +119,51 @@ describe("Production Email Delivery Adapter (SMTP & Webhook)", () => {
     });
     expect(smtpAuth.enabled).toBe(true);
   });
+
+  it("routes smtp.resend.com through Resend HTTPS API and handles 2xx, 4xx, 5xx, and missing config", async () => {
+    const missingFrom = createEmailDeliveryAdapter("smtp", {
+      smtpHost: "smtp.resend.com",
+      smtpPass: "re_test_key",
+      maxRetries: 0,
+    });
+    await expect(missingFrom.sendVerification("u@example.com", "tok")).rejects.toThrow(
+      /EMAIL_FROM/,
+    );
+
+    const fetchOk = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ id: "em-1" }), { status: 200 }));
+    const resendOk = createEmailDeliveryAdapter("smtp", {
+      smtpHost: "smtp.resend.com",
+      smtpPass: "re_test_key",
+      fromAddress: "no-reply@example.com",
+      maxRetries: 0,
+      fetchImpl: fetchOk as unknown as typeof fetch,
+    });
+    await resendOk.sendVerification("u@example.com", "tok");
+    expect(fetchOk).toHaveBeenCalledTimes(1);
+
+    const fetch400 = vi.fn().mockResolvedValue(new Response("bad", { status: 400 }));
+    const resend400 = createEmailDeliveryAdapter("smtp", {
+      smtpHost: "smtp.resend.com",
+      smtpPass: "re_test_key",
+      fromAddress: "no-reply@example.com",
+      maxRetries: 2,
+      fetchImpl: fetch400 as unknown as typeof fetch,
+    });
+    await expect(resend400.sendPasswordReset("u@example.com", "tok")).rejects.toThrow(/HTTP 400/);
+    expect(fetch400).toHaveBeenCalledTimes(1);
+
+    const fetch500 = vi.fn().mockResolvedValue(new Response("err", { status: 500 }));
+    const resend500 = createEmailDeliveryAdapter("smtp", {
+      smtpHost: "smtp.resend.com",
+      smtpPass: "re_test_key",
+      fromAddress: "no-reply@example.com",
+      maxRetries: 1,
+      retryDelayMs: 1,
+      fetchImpl: fetch500 as unknown as typeof fetch,
+    });
+    await expect(resend500.sendPasswordReset("u@example.com", "tok")).rejects.toThrow(/HTTP 500/);
+    expect(fetch500).toHaveBeenCalledTimes(2);
+  });
 });

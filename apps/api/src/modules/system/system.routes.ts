@@ -6,6 +6,7 @@ import {
   APP_VERSION,
   CURRENT_PHASE,
   INFRASTRUCTURE_CAPABILITIES,
+  MCP_TOOL_COUNT,
   type SystemInfoResponse,
 } from "@linkedin-mcp/shared";
 import type { AppConfig } from "../../config/env.js";
@@ -32,17 +33,22 @@ export function buildSystemInfoPayload(config: AppConfig): SystemInfoResponse {
     capabilities: {
       implemented: [...INFRASTRUCTURE_CAPABILITIES],
       linkedinIntegration: {
-        available: false,
+        available: config.linkedinConfigured && config.LINKEDIN_LIVE_PUBLISH_ENABLED,
         oauthConfigured: config.linkedinConfigured,
-        message: config.linkedinConfigured
-          ? "LinkedIn OAuth is configured. Live external publishing remains gated until Phase 3 verification."
-          : "LinkedIn OAuth is not configured on this server. Publishing is planned for Phase 3.",
+        livePublishEnabled: config.LINKEDIN_LIVE_PUBLISH_ENABLED,
+        message: !config.linkedinConfigured
+          ? "LinkedIn OAuth is not configured on this server."
+          : config.LINKEDIN_LIVE_PUBLISH_ENABLED
+            ? "LinkedIn OAuth and live publishing are configured and enabled."
+            : "LinkedIn OAuth is configured; live external publishing is currently disabled by server configuration.",
       },
     },
     mcp: {
       enabled: config.MCP_ENABLED,
       transport: "streamable-http",
       mode: config.MCP_REQUIRE_AUTH ? "authenticated-oauth21" : "local-development-only",
+      toolCount: MCP_TOOL_COUNT,
+      endpointPath: "/mcp",
     },
     timestamp: new Date().toISOString(),
   };

@@ -38,7 +38,7 @@ describe.skipIf(!testDbUrl)(
 
     beforeAll(async () => {
       const encKey =
-        process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 7).toString("base64");
+        process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64");
       const config = parseEnv({
         ...process.env,
         NODE_ENV: "test",
@@ -164,7 +164,7 @@ describe.skipIf(!testDbUrl)(
 
       const vault = createCredentialVault({
         keyBase64:
-          process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 7).toString("base64"),
+          process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64"),
         keyVersion: 1,
       });
       const enc = vault.encrypt("mock-token", `${reg.user.id}:${acct.id}:1`);
@@ -185,7 +185,8 @@ describe.skipIf(!testDbUrl)(
           NODE_ENV: "test",
           DATABASE_URL: testDbUrl,
           TEST_DATABASE_URL: testDbUrl,
-          CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+          CREDENTIAL_ENCRYPTION_KEY:
+            process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64"),
         }),
         vault,
         mediaProvider: {
@@ -234,7 +235,7 @@ describe.skipIf(!testDbUrl)(
       });
       const vault = createCredentialVault({
         keyBase64:
-          process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 7).toString("base64"),
+          process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64"),
         keyVersion: 1,
       });
       const enc = vault.encrypt("mock-token", `${regRes.body.user.id}:${acct.id}:1`);
@@ -351,6 +352,7 @@ describe.skipIf(!testDbUrl)(
         });
         const sc = directCall.structuredContent as {
           status: string;
+          publication: { id: string } | null;
           providerPostId: string | null;
           postUrl: string | null;
           submittedText: string | null;
@@ -367,6 +369,177 @@ describe.skipIf(!testDbUrl)(
         expect(sc.contentVerification).toBe("API_ACCEPTED_UNVERIFIED");
         expect(publishedCalls).toBe(1);
 
+        // 4b. DIRECT mode also supports scheduling via create_and_publish_post and updating an existing draftId
+        const draftCreateCall = await client.callTool({
+          name: "create_draft",
+          arguments: {
+            linkedAccountId: acct.id,
+            text: "Initial draft for direct schedule",
+            visibility: "PUBLIC",
+          },
+        });
+        const createdDraftId = (draftCreateCall.structuredContent as { draft: { id: string } })
+          .draft.id;
+        const futureUtc = new Date(Date.now() + 3600_000).toISOString();
+        const directScheduleCall = await client.callTool({
+          name: "create_and_publish_post",
+          arguments: {
+            draftId: createdDraftId,
+            text: "Updated scheduled post via create_and_publish_post",
+            scheduledForUtc: futureUtc,
+            timezone: "UTC",
+          },
+        });
+        expect(directScheduleCall.isError).toBeFalsy();
+        const directSchedSc = directScheduleCall.structuredContent as {
+          status: string;
+          schedule: { id: string } | null;
+        };
+        expect(directSchedSc.status).toBe("SCHEDULED");
+
+        // 4c. Exercise additional MCP tools (policy, calendar, cancel schedule, ingest + attach media, publications, delete draft)
+        const policyCall = await client.callTool({ name: "get_publishing_policy", arguments: {} });
+        expect(policyCall.isError).toBeFalsy();
+        const policyByIdCall = await client.callTool({
+          name: "get_publishing_policy",
+          arguments: { accountId: acct.id },
+        });
+        expect(policyByIdCall.isError).toBeFalsy();
+
+        const calCall = await client.callTool({ name: "get_content_calendar", arguments: {} });
+        expect(calCall.isError).toBeFalsy();
+
+        const cancelSchedCall = await client.callTool({
+          name: "cancel_scheduled_post",
+          arguments: { scheduleId: directSchedSc.schedule!.id },
+        });
+        expect(cancelSchedCall.isError).toBeFalsy();
+
+        const png1x1 =
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        const ingestCall = await client.callTool({
+          name: "ingest_media_from_chat",
+          arguments: {
+            linkedAccountId: acct.id,
+            mediaType: "IMAGE",
+            fileName: "pixel.png",
+            mimeType: "image/png",
+            base64Data: png1x1,
+            draftId: createdDraftId,
+          },
+        });
+        expect(ingestCall.isError).toBeFalsy();
+        const ingestedId = (ingestCall.structuredContent as { asset: { id: string } }).asset.id;
+
+        const attachCall = await client.callTool({
+          name: "attach_media_to_draft",
+          arguments: { draftId: createdDraftId, mediaAssetId: ingestedId },
+        });
+        expect(attachCall.isError).toBeFalsy();
+
+        const directBase64Call = await client.callTool({
+          name: "create_and_publish_post",
+          arguments: {
+            linkedAccountId: acct.id,
+            text: "Direct post with base64 image",
+            base64Data: png1x1,
+            fileName: "pixel.png",
+            mimeType: "image/png",
+            visibility: "PUBLIC",
+            idempotencyKey: "idem-11111111",
+          },
+        });
+        expect(directBase64Call.isError).toBeFalsy();
+
+        // Idempotency key conflict when reused with a different draft
+        const conflictCall = await client.callTool({
+          name: "create_and_publish_post",
+          arguments: {
+            linkedAccountId: acct.id,
+            text: "Different draft reusing idempotency key",
+            idempotencyKey: "idem-11111111",
+          },
+        });
+        expect(conflictCall.isError).toBe(true);
+
+        // Idempotency key replay on the same draft returns existing publication
+        const replaySameDraftCall = await client.callTool({
+          name: "create_and_publish_post",
+          arguments: {
+            draftId: (directBase64Call.structuredContent as { draft: { id: string } }).draft.id,
+            text: "Direct post with base64 image",
+            idempotencyKey: "idem-11111111",
+          },
+        });
+        expect(replaySameDraftCall.isError).toBeFalsy();
+
+        const directMediaAssetCall = await client.callTool({
+          name: "create_and_publish_post",
+          arguments: {
+            text: "Direct post with existing mediaAssetId",
+            mediaAssetId: ingestedId,
+            visibility: "PUBLIC",
+            idempotencyKey: "direct-media-asset-001",
+          },
+        });
+        expect(directMediaAssetCall.isError).toBeFalsy();
+
+        const badMediaAssetCall = await client.callTool({
+          name: "create_and_publish_post",
+          arguments: {
+            text: "Should fail missing mediaAssetId",
+            mediaAssetId: "00000000-0000-4000-8000-000000000000",
+          },
+        });
+        expect(badMediaAssetCall.isError).toBe(true);
+
+        const mediaListCall = await client.callTool({ name: "list_media_assets", arguments: {} });
+        expect(mediaListCall.isError).toBeFalsy();
+
+        const listPubsCall = await client.callTool({
+          name: "list_publications",
+          arguments: { status: "PUBLISHED", linkedAccountId: acct.id, limit: 10, offset: 0 },
+        });
+        expect(listPubsCall.isError).toBeFalsy();
+
+        const listAllPubsCall = await client.callTool({
+          name: "list_publications",
+          arguments: {},
+        });
+        expect(listAllPubsCall.isError).toBeFalsy();
+
+        const pubStatusCall = await client.callTool({
+          name: "get_publication_status",
+          arguments: { publicationId: sc.publication!.id },
+        });
+        expect(pubStatusCall.isError).toBeFalsy();
+
+        const connectUrlCall = await client.callTool({
+          name: "get_linkedin_connect_url",
+          arguments: {},
+        });
+        expect(connectUrlCall.isError).toBeFalsy();
+
+        const delDraftCall = await client.callTool({
+          name: "delete_draft",
+          arguments: { draftId: createdDraftId },
+        });
+        expect(delDraftCall.isError).toBeFalsy();
+
+        const ssrfImageFileCall = await client.callTool({
+          name: "create_and_publish_post",
+          arguments: {
+            text: "Should reject private imageFile URL",
+            imageFile: {
+              file_id: "file-123",
+              download_url: "http://127.0.0.1:9999/secret.png",
+              name: "secret.png",
+              mime_type: "image/png",
+            },
+          },
+        });
+        expect(ssrfImageFileCall.isError).toBe(true);
+
         // 5. AI client revokes DIRECT mode back to REVIEW
         const revokeCall = await client.callTool({
           name: "disable_direct_publishing",
@@ -376,6 +549,38 @@ describe.skipIf(!testDbUrl)(
           (revokeCall.structuredContent as { account: { publishingMode: string } }).account
             .publishingMode,
         ).toBe("REVIEW");
+
+        // 6. Disconnect LinkedIn account via MCP and verify create_and_publish_post fails cleanly
+        const disconnectCall = await client.callTool({
+          name: "disconnect_linkedin_account",
+          arguments: { accountId: acct.id },
+        });
+        expect(disconnectCall.isError).toBeFalsy();
+
+        const noAcctCall = await client.callTool({
+          name: "create_and_publish_post",
+          arguments: { text: "Should fail after disconnect" },
+        });
+        expect(noAcctCall.isError).toBe(true);
+
+        const capRes = await client.readResource({ uri: "linkedin://capabilities" });
+        expect(capRes.contents.length).toBeGreaterThan(0);
+
+        const reschedErr = await client.callTool({
+          name: "reschedule_post",
+          arguments: {
+            scheduleId: "00000000-0000-4000-8000-000000000000",
+            approvalId: "00000000-0000-4000-8000-000000000000",
+            scheduledForUtc: new Date(Date.now() + 7200_000).toISOString(),
+            timezone: "UTC",
+          },
+        });
+        expect(reschedErr.isError).toBe(true);
+
+        const sysCall = await client.callTool({ name: "get_system_info", arguments: {} });
+        expect(sysCall.isError).toBeFalsy();
+        const svcCall = await client.callTool({ name: "get_service_status", arguments: {} });
+        expect(svcCall.isError).toBeFalsy();
       } finally {
         await client.close();
       }
