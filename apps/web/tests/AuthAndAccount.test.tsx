@@ -697,7 +697,6 @@ describe("Authentication & Account Management UI", () => {
         }}
         csrfToken="csrf-123"
         oauthConfigured={true}
-        googleSignInConfigured={true}
         onLoggedOut={onLoggedOut}
       />,
     );
@@ -725,7 +724,6 @@ describe("Authentication & Account Management UI", () => {
         }}
         csrfToken="csrf-123"
         oauthConfigured={true}
-        googleSignInConfigured={true}
         onLoggedOut={onLoggedOut}
       />,
     );
