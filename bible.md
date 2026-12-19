@@ -49,3 +49,8 @@
 - **Risk-Based Verification:** Match verification scope to the change (docs -> link/content check; UI -> visual browser check; minor code -> targeted tests; feature/security/DB -> affected functionality, migration integrity, and security verification; reserve full `verify:milestone` for major architectural changes, regressions, and final release acceptance).
 - **Prioritize Delivery & Optimize Execution:** Focus on requested features and confirmed blockers; batch edits, reuse builds/evidence, run independent tasks concurrently, and report only objective, status, completed work, blockers, deployment status, and required owner actions.
 - **Preserve Safety & Integrity:** Never compromise user data, auth/authz, credential security, production stability, migration safety, or publishing accuracy, and never claim unverified results.
+
+## 8. Permanent Rule — Google Site Verification Asset
+
+- **Immutable Verification File:** `apps/web/public/google2548e70c21f4478b.html` (serving `https://linkedin-mcp-by-viswa-api.onrender.com/google2548e70c21f4478b.html` with exact contents `google-site-verification: google2548e70c21f4478b.html`) MUST NOT be modified, renamed, wrapped in another HTML document, intercepted by SPA fallback, gated behind authentication, or removed without explicit owner authorization.
+- **Preservation Across Redesigns & Cleanup:** Any future frontend redesign, Vite build change, Express static-serving change, or asset cleanup must preserve `apps/web/public/google2548e70c21f4478b.html` verbatim in both source and production `dist` output.
