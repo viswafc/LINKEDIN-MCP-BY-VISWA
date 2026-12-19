@@ -1151,6 +1151,10 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
         schedule: ScheduledPublicationSummarySchema.nullable(),
         providerPostId: z.string().nullable(),
         postUrl: z.string().nullable(),
+        submittedText: z.string().nullable(),
+        submittedCharacterCount: z.number().int().nonnegative().nullable(),
+        contentHash: z.string().length(64),
+        contentVerification: z.enum(["API_ACCEPTED_UNVERIFIED", "NOT_PUBLISHED"]),
         humanApprovalUrl: z.string().nullable(),
         instructions: z.string(),
       }),
@@ -1284,6 +1288,10 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
               schedule: null,
               providerPostId: null,
               postUrl: null,
+              submittedText: null,
+              submittedCharacterCount: null,
+              contentHash: preview.contentHash,
+              contentVerification: "NOT_PUBLISHED" as const,
               humanApprovalUrl: null,
               instructions:
                 "Draft and preview saved. Account is in Draft-Only mode; publishing is disabled in Account settings.",
@@ -1301,6 +1309,10 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
               schedule: null,
               providerPostId: null,
               postUrl: null,
+              submittedText: null,
+              submittedCharacterCount: null,
+              contentHash: preview.contentHash,
+              contentVerification: "NOT_PUBLISHED" as const,
               humanApprovalUrl: approvalUrl,
               instructions:
                 "Account is in Review Mode. Ask the user to review the preview and confirm via humanApprovalUrl (or enable Direct Publishing Mode in Account settings for one-step chat publishing).",
@@ -1338,6 +1350,10 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
               schedule,
               providerPostId: null,
               postUrl: null,
+              submittedText: null,
+              submittedCharacterCount: null,
+              contentHash: preview.contentHash,
+              contentVerification: "NOT_PUBLISHED" as const,
               humanApprovalUrl: null,
               instructions: `Scheduled LinkedIn post for ${schedule.scheduledForUtc} (${schedule.timezone}).`,
             };
@@ -1375,10 +1391,17 @@ export function createUniversalMcpServer(deps: McpServerDeps, authInfo?: McpAuth
             schedule: null,
             providerPostId: publication.providerPostId,
             postUrl,
+            submittedText: publication.approvedText,
+            submittedCharacterCount: Array.from(publication.approvedText).length,
+            contentHash: publication.contentHash,
+            contentVerification:
+              publication.status === "PUBLISHED"
+                ? ("API_ACCEPTED_UNVERIFIED" as const)
+                : ("NOT_PUBLISHED" as const),
             humanApprovalUrl: null,
             instructions:
               publication.status === "PUBLISHED"
-                ? `Published to LinkedIn (${publication.providerPostId ?? publication.id}).`
+                ? `Submitted full ${Array.from(publication.approvedText).length}-character caption to LinkedIn API (${publication.providerPostId ?? publication.id}). Note: API acceptance does not independently verify rendered feed text without read-back permission.`
                 : `Publication finished with status ${publication.status}.`,
           };
         },

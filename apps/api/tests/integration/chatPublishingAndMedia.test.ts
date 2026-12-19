@@ -333,11 +333,19 @@ describe.skipIf(!testDbUrl)(
           .send({ publishingMode: "DIRECT" })
           .expect(200);
 
-        // 4. Unified tool publishes directly + deduplicates on idempotencyKey
+        // 4. Unified tool publishes directly + deduplicates on idempotencyKey + preserves multiline URLs/hashtags
+        const longText = [
+          "🚀 Direct mode post (full caption)!",
+          "",
+          "GitHub: https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA",
+          "MCP: https://linkedin-mcp-by-viswa-api.onrender.com/mcp",
+          "",
+          "#LinkedIn #MCP #TypeScript",
+        ].join("\n");
         const directCall = await client.callTool({
           name: "create_and_publish_post",
           arguments: {
-            text: "Direct mode post from chat",
+            text: longText,
             idempotencyKey: "direct-idem-key-001",
           },
         });
@@ -345,10 +353,18 @@ describe.skipIf(!testDbUrl)(
           status: string;
           providerPostId: string | null;
           postUrl: string | null;
+          submittedText: string | null;
+          submittedCharacterCount: number | null;
+          contentHash: string;
+          contentVerification: string;
         };
         expect(sc.status).toBe("PUBLISHED");
         expect(sc.providerPostId).toBe("urn:li:share:mock-1");
         expect(sc.postUrl).toBe("https://www.linkedin.com/feed/update/urn:li:share:mock-1");
+        expect(sc.submittedText).toBe(longText);
+        expect(sc.submittedCharacterCount).toBe(Array.from(longText).length);
+        expect(sc.contentHash).toHaveLength(64);
+        expect(sc.contentVerification).toBe("API_ACCEPTED_UNVERIFIED");
         expect(publishedCalls).toBe(1);
 
         // 5. AI client revokes DIRECT mode back to REVIEW

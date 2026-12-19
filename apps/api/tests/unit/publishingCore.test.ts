@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { createLinkedInPublishingProvider } from "../../src/modules/linkedin/linkedinPublishingProvider.js";
+import {
+  createLinkedInPublishingProvider,
+  formatLinkedInCommentary,
+} from "../../src/modules/linkedin/linkedinPublishingProvider.js";
 import {
   buildCanonicalIntent,
   computeContentHash,
@@ -223,5 +226,73 @@ describe("Phase 3 Core: Canonical Intent, Validation, State Machine & Provider A
         intent,
       ),
     ).toMatchObject({ kind: "FAILED", errorCategory: "INTERNAL_ERROR", statusCode: 418 });
+  });
+
+  it("escapes LinkedIn Little Text reserved delimiters without truncating URLs, multiline text, Unicode, or hashtags", async () => {
+    const longCaption = [
+      "🚀 Launching LINKEDIN_MCP_BY_VISWA (open-source MCP server)!",
+      "",
+      "Repo: https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA",
+      "MCP Endpoint: https://linkedin-mcp-by-viswa-api.onrender.com/mcp",
+      "",
+      "Details [OAuth 2.1 + PKCE] & {media: R2/B2} — zero silent truncation* <v1.0> ~test~ @viswa | #LinkedIn #MCP #TypeScript",
+    ]
+      .join("\n")
+      .repeat(2);
+
+    const intent = buildCanonicalIntent({
+      ownerUserId: "u1",
+      linkedAccountId: "a1",
+      providerSubject: "member42",
+      draftId: "d1",
+      draftVersionId: "v1",
+      text: longCaption,
+      visibility: "PUBLIC",
+      mediaAssetId: "m1",
+    });
+
+    let capturedPayload: { commentary?: string; content?: { media?: { id?: string } } } = {};
+    const mockFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      capturedPayload = JSON.parse(String(init?.body)) as typeof capturedPayload;
+      return new Response(null, {
+        status: 201,
+        headers: { "x-restli-id": "urn:li:share:long-1" },
+      });
+    });
+
+    const out = await createLinkedInPublishingProvider(
+      mockFetch as unknown as typeof fetch,
+    ).publishTextPost({ accessToken: "tok", apiVersion: "202611", timeoutMs: 5000 }, intent, {
+      providerAssetUrn: "urn:li:image:img-1",
+      mediaType: "IMAGE",
+    });
+
+    expect(out.kind).toBe("PUBLISHED");
+    expect(capturedPayload.content?.media?.id).toBe("urn:li:image:img-1");
+    expect(capturedPayload.commentary).toBe(formatLinkedInCommentary(longCaption));
+    expect(capturedPayload.commentary).toContain("\\(open-source MCP server\\)");
+    expect(capturedPayload.commentary).toContain(
+      "https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA",
+    );
+    expect(capturedPayload.commentary).toContain(
+      "https://linkedin-mcp-by-viswa-api.onrender.com/mcp",
+    );
+    expect(capturedPayload.commentary).toContain("\\#LinkedIn \\#MCP \\#TypeScript");
+
+    // Rejects over-limit captions cleanly without truncating
+    const overLimit = "a".repeat(3001);
+    const overIntent = buildCanonicalIntent({
+      ownerUserId: "u1",
+      linkedAccountId: "a1",
+      providerSubject: "member42",
+      draftId: "d1",
+      draftVersionId: "v1",
+      text: overLimit,
+      visibility: "PUBLIC",
+    });
+    const overOut = await createLinkedInPublishingProvider(
+      mockFetch as unknown as typeof fetch,
+    ).publishTextPost({ accessToken: "tok", apiVersion: "202611", timeoutMs: 5000 }, overIntent);
+    expect(overOut).toMatchObject({ kind: "FAILED", errorCategory: "PROVIDER_VALIDATION_FAILED" });
   });
 });

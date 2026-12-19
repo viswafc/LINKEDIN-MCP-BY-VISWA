@@ -1,11 +1,11 @@
 # HANDOVER — LINKEDIN MCP BY VISWA
 
-**Last Updated:** 2026-12-19T09:02:00+05:30  
-**Current Milestone:** Production Verified — Native Image (`openai/fileParams`) & Direct Publishing Live  
-**Current Objective:** Owner refreshes/reconnects the ChatGPT connector so ChatGPT drops its cached 25-tool schema and discovers the live 28-tool schema (`create_and_publish_post` + `imageFile`), then runs 1 real image post  
+**Last Updated:** 2026-12-19T09:35:00+05:30  
+**Current Milestone:** LinkedIn Little Text Truncation Fix Deployed  
+**Current Objective:** Verify deployed Little Text escaping (`formatLinkedInCommentary`) and updated `create_and_publish_post` receipt schema (`submittedText`, `submittedCharacterCount`, `contentHash`, `contentVerification`) on Render  
 **Current Branch / Base Branch:** `main` (PRs `#3`–`#13` merged)  
-**Latest Local / Remote Commit:** `c54fa6d` (`feat(mcp,media,publishing): add openai/fileParams, WebP->PNG conversion, direct publishing modes, and create_and_publish_post`)  
-**Working Tree Status:** Updating `HANDOVER.md` and `RELEASE_READINESS.md`
+**Latest Local / Remote Commit:** Pushing LinkedIn Little Text commentary escaping + receipt fix (after `npm run check`: 26/26 files, 105/105 tests PASS)  
+**Working Tree Status:** Updating `HANDOVER.md` before push
 
 ---
 

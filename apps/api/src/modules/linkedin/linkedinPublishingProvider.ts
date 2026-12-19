@@ -1,7 +1,18 @@
-import type { FailureCategory, MediaType } from "@linkedin-mcp/shared";
+import {
+  LINKEDIN_POST_MAX_LENGTH,
+  type FailureCategory,
+  type MediaType,
+} from "@linkedin-mcp/shared";
 import type { CanonicalPublicationIntent } from "../publishing/canonicalIntent.js";
 
 const LINKEDIN_POSTS_URL = "https://api.linkedin.com/rest/posts";
+// LinkedIn Posts API `commentary` uses Little Text Format; unescaped reserved delimiters
+// (especially `(` `)` `[` `]` `{` `}` `_` `*` `#` `@` etc.) cause silent truncation.
+const LITTLE_TEXT_RESERVED_RE = /[\\|{}@[\]()<>#*_~]/g;
+
+export function formatLinkedInCommentary(text: string): string {
+  return text.replace(LITTLE_TEXT_RESERVED_RE, (ch) => `\\${ch}`);
+}
 
 export type ProviderPublishOutcome =
   | {
@@ -56,9 +67,21 @@ export function createLinkedInPublishingProvider(
     isLiveHttpProvider: true,
 
     async publishTextPost(ctx, intent, media): Promise<ProviderPublishOutcome> {
+      const charCount = Array.from(intent.text).length;
+      if (charCount === 0 || charCount > LINKEDIN_POST_MAX_LENGTH) {
+        return {
+          kind: "FAILED",
+          errorCategory: "PROVIDER_VALIDATION_FAILED",
+          statusCode: 400,
+          requestId: null,
+          safeMessage: `Caption length (${charCount}) exceeds LinkedIn limit (${LINKEDIN_POST_MAX_LENGTH}) or is empty.`,
+        };
+      }
+
+      const commentary = formatLinkedInCommentary(intent.text);
       const payload = {
         author: intent.providerAuthorUrn,
-        commentary: intent.text,
+        commentary,
         visibility: intent.visibility,
         distribution: {
           feedDistribution: "MAIN_FEED",
