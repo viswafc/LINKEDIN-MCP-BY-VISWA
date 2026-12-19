@@ -38,7 +38,7 @@ describe.skipIf(!testDbUrl)(
 
     beforeAll(async () => {
       const encKey =
-        process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 7).toString("base64");
+        process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64");
       const config = parseEnv({
         ...process.env,
         NODE_ENV: "test",
@@ -164,7 +164,7 @@ describe.skipIf(!testDbUrl)(
 
       const vault = createCredentialVault({
         keyBase64:
-          process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 7).toString("base64"),
+          process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64"),
         keyVersion: 1,
       });
       const enc = vault.encrypt("mock-token", `${reg.user.id}:${acct.id}:1`);
@@ -185,7 +185,8 @@ describe.skipIf(!testDbUrl)(
           NODE_ENV: "test",
           DATABASE_URL: testDbUrl,
           TEST_DATABASE_URL: testDbUrl,
-          CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+          CREDENTIAL_ENCRYPTION_KEY:
+            process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64"),
         }),
         vault,
         mediaProvider: {
@@ -234,7 +235,7 @@ describe.skipIf(!testDbUrl)(
       });
       const vault = createCredentialVault({
         keyBase64:
-          process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 7).toString("base64"),
+          process.env["CREDENTIAL_ENCRYPTION_KEY"] ?? Buffer.alloc(32, 42).toString("base64"),
         keyVersion: 1,
       });
       const enc = vault.encrypt("mock-token", `${regRes.body.user.id}:${acct.id}:1`);
