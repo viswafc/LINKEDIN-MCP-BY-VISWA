@@ -325,9 +325,9 @@ describe("Authentication & Account Management UI", () => {
 
     render(<App />);
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Sign In / Register" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Sign In" })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole("button", { name: "Sign In / Register" }));
+    fireEvent.click(screen.getByRole("link", { name: "Sign In" }));
     await waitFor(() => {
       expect(screen.getByLabelText(/Email Address/i)).toBeInTheDocument();
     });
@@ -434,7 +434,7 @@ describe("Authentication & Account Management UI", () => {
     );
 
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Sign In / Register" }));
+    fireEvent.click(screen.getByRole("link", { name: "Sign In" }));
     fireEvent.change(screen.getByLabelText(/Email Address/i), {
       target: { value: "restored@example.com" },
     });
@@ -623,7 +623,9 @@ describe("Authentication & Account Management UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "System Overview" }));
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "LINKEDIN MCP BY VISWA" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: /Your LinkedIn\. Your AI\./ }),
+      ).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Account & Connections" }));
@@ -632,7 +634,7 @@ describe("Authentication & Account Management UI", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Sign In / Register" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Sign In" })).toBeInTheDocument();
     });
 
     vi.unstubAllGlobals();

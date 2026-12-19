@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Allow: /integrations
+Allow: /privacy
+Allow: /terms
+Disallow: /account
+Disallow: /publishing
+Disallow: /calendar
+Disallow: /api/
+Disallow: /oauth/
+Disallow: /mcp
+
+Sitemap: https://linkedin-mcp-by-viswa-api.onrender.com/sitemap.xml

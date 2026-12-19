@@ -56,7 +56,7 @@ describe("Web Application Foundation", () => {
     });
 
     expect(screen.getByText("Ready")).toBeInTheDocument();
-    expect(screen.getByText("Not Yet Implemented")).toBeInTheDocument();
+    expect(screen.getByText("Not Configured")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Connect LinkedIn/i })).not.toBeInTheDocument();
 
     vi.unstubAllGlobals();
@@ -134,7 +134,7 @@ describe("Web Application Foundation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => {
-      expect(screen.getByText("Not Configured")).toBeInTheDocument();
+      expect(screen.getAllByText("Not Configured").length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getByText("Disabled")).toBeInTheDocument();
 

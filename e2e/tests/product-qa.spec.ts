@@ -32,7 +32,7 @@ test.describe("LINKEDIN MCP BY VISWA — Full Integrated Product Browser QA", ()
     });
 
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "LINKEDIN MCP BY VISWA" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Your LinkedIn\. Your AI\./i })).toBeVisible();
     await expect(page.getByText("Ready", { exact: true })).toBeVisible();
 
     // Verify theme toggle & reload persistence
@@ -73,7 +73,7 @@ test.describe("LINKEDIN MCP BY VISWA — Full Integrated Product Browser QA", ()
     });
 
     // Integrations page + config generator + accessibility
-    await page.getByRole("button", { name: "Integrations" }).click();
+    await page.getByRole("link", { name: "AI Integrations" }).click();
     await expect(page.getByText(/AI Platform Integrations/i)).toBeVisible();
     await expect(page.getByText(/Troubleshooting Checklist/i)).toBeVisible();
 
@@ -90,6 +90,12 @@ test.describe("LINKEDIN MCP BY VISWA — Full Integrated Product Browser QA", ()
       path: path.join(SCREENSHOT_DIR, "02-integrations.png"),
       fullPage: true,
     });
+
+    // Legal pages (/privacy and /terms)
+    await page.goto("/privacy");
+    await expect(page.getByRole("heading", { name: "Privacy Policy" })).toBeVisible();
+    await page.goto("/terms");
+    await expect(page.getByRole("heading", { name: "Terms of Use" })).toBeVisible();
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
@@ -116,7 +122,7 @@ test.describe("LINKEDIN MCP BY VISWA — Full Integrated Product Browser QA", ()
     });
 
     await page.goto("/");
-    await page.getByRole("button", { name: /Sign In \/ Register/i }).click();
+    await page.getByRole("link", { name: "Sign In" }).click();
     await page.getByRole("button", { name: "Create Account" }).click();
 
     await page.getByLabel(/Display Name/i).fill("E2E QA User");
@@ -142,9 +148,9 @@ test.describe("LINKEDIN MCP BY VISWA — Full Integrated Product Browser QA", ()
 
     // Sign out -> invalid login -> valid login -> reload persistence
     await page.getByRole("button", { name: "Sign Out", exact: true }).click();
-    await expect(page.getByRole("button", { name: /Sign In \/ Register/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign In" })).toBeVisible();
 
-    await page.getByRole("button", { name: /Sign In \/ Register/i }).click();
+    await page.getByRole("link", { name: "Sign In" }).click();
     await page.getByLabel(/Email Address/i).fill(email);
     await page.getByLabel(/Password/i).fill("WrongPassword!123");
     await page.locator("form").getByRole("button", { name: "Sign In" }).click();
@@ -240,7 +246,13 @@ test.describe("LINKEDIN MCP BY VISWA — Full Integrated Product Browser QA", ()
     await page.getByRole("button", { name: /Delete Local Account/i }).click();
     await page.getByLabel(/Confirm password to delete account/i).fill(password);
     await page.getByRole("button", { name: /Confirm Permanent Deletion/i }).click();
-    await expect(page.getByRole("button", { name: /Sign In \/ Register/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign In" })).toBeVisible();
+
+    // Legal pages (/privacy and /terms)
+    await page.goto("/privacy");
+    await expect(page.getByRole("heading", { name: "Privacy Policy" })).toBeVisible();
+    await page.goto("/terms");
+    await expect(page.getByRole("heading", { name: "Terms of Use" })).toBeVisible();
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);

@@ -17,8 +17,9 @@ export const HealthReadyResponseSchema = z.object({
 });
 
 export const LinkedInIntegrationStatusSchema = z.object({
-  available: z.literal(false),
+  available: z.boolean(),
   oauthConfigured: z.boolean(),
+  livePublishEnabled: z.boolean().default(false),
   message: z.string(),
 });
 
@@ -36,6 +37,8 @@ export const SystemInfoResponseSchema = z.object({
     enabled: z.boolean(),
     transport: z.literal("streamable-http"),
     mode: z.enum(["local-development-only", "authenticated-oauth21"]),
+    toolCount: z.number().int().positive().default(28),
+    endpointPath: z.string().default("/mcp"),
   }),
   timestamp: z.string(),
 });

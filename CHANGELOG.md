@@ -2,6 +2,14 @@
 
 All notable changes to **LINKEDIN MCP BY VISWA** are documented in this file.
 
+## [1.0.0] — Official Public Launch & Production Release (`2026-12-19`)
+
+- **Public SaaS Product Website & Path Routing:** Replaced development-stage landing page with production UI (`"Your LinkedIn. Your AI. Your control."`), clean path routing (`/`, `/account`, `/integrations`, `/publishing`, `/calendar`, `/privacy`, `/terms`), Privacy Policy, Terms of Use, SEO metadata, Open Graph tags, `robots.txt`, `sitemap.xml`, and SVG favicon.
+- **Native Chat Image Integration & WebP Conversion:** Added OpenAI `_meta["openai/fileParams"]` (`imageFile`) on `ingest_media_from_chat` and `create_and_publish_post`, safe HTTPS redirect resolution, magic-byte validation, and `sharp` WebP-to-PNG conversion.
+- **Direct Publishing Authorization Modes:** Added persistent, revocable account-level `PublishingAuthorizationMode` (`REVIEW` default, `DIRECT`, `DRAFT_ONLY`), `PATCH /api/v1/linkedin/accounts/:accountId/publishing-policy`, Account UI selector, `get_publishing_policy`, `disable_direct_publishing`, and unified `create_and_publish_post` (`28` total MCP tools).
+- **LinkedIn Little Text Commentary Integrity:** Added `formatLinkedInCommentary` escaping all 15 Little Text reserved delimiters (`\ | { } @ [ ] ( ) < > # * _ ~`) so long multiline captions with URLs, parentheses, underscores, and hashtags are never silently truncated by `/rest/posts`, plus explicit `submittedText`, `submittedCharacterCount`, `contentHash`, and `contentVerification` receipts.
+- **Cloud Production Deployment:** Deployed live on Render Free (`https://linkedin-mcp-by-viswa-api.onrender.com`) + Neon PostgreSQL (`7` migrations) + Backblaze B2 private media storage + Resend HTTPS API email delivery.
+
 ## [1.0.0-rc.1] — Cloud Product Delivery (`feat/cloud-product-delivery`)
 
 - Implemented official LinkedIn Image API (`POST /rest/images?action=initializeUpload`, binary `PUT`, and `POST /rest/posts` `content.media.id` attachment).

@@ -9,6 +9,7 @@ describe("Phase 5/6 Integrations, Calendar, Account Deletion & Theme UI", () => 
   afterEach(() => {
     vi.unstubAllGlobals();
     document.documentElement.classList.remove("dark");
+    window.history.pushState({}, "", "/");
   });
 
   it("toggles light/dark theme in AppLayout and navigates public tabs in App", async () => {
@@ -85,7 +86,7 @@ describe("Phase 5/6 Integrations, Calendar, Account Deletion & Theme UI", () => 
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(toggle).toHaveTextContent("Light Mode");
 
-    fireEvent.click(screen.getByRole("button", { name: "Integrations" }));
+    fireEvent.click(screen.getByRole("link", { name: "AI Integrations" }));
     await waitFor(() => {
       expect(screen.getByText(/AI Platform Integrations/i)).toBeInTheDocument();
     });
