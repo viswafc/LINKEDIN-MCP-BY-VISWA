@@ -25,6 +25,8 @@ export const UserProfileSchema = z.object({
   email: z.string().email(),
   displayName: z.string(),
   emailVerified: z.boolean(),
+  googleLinked: z.boolean().optional(),
+  hasPassword: z.boolean().optional(),
   status: z.enum(["ACTIVE", "DISABLED"]),
   createdAt: z.string(),
 });

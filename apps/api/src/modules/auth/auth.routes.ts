@@ -139,6 +139,81 @@ export function createAuthRouter(authService: AuthService, config: AppConfig): R
     res.status(200).json({ status: "password_reset" });
   });
 
+  router.get(
+    "/google/start",
+    authLimiter,
+    (req: Request, res: Response, next) => {
+      if (req.query["mode"] === "link") {
+        requireSession(authService)(req, res, next);
+        return;
+      }
+      next();
+    },
+    async (req: Request, res: Response) => {
+      const mode = req.query["mode"] === "link" ? "LINK" : "SIGNIN";
+      const { authorizationUrl } = await authService.initiateGoogleAuth({
+        mode,
+        ...(req.authSession?.userId ? { userId: req.authSession.userId } : {}),
+        ...(req.correlationId ? { correlationId: req.correlationId } : {}),
+      });
+
+      if (req.query["format"] === "json") {
+        res.status(200).json({ authorizationUrl });
+        return;
+      }
+      res.redirect(302, authorizationUrl);
+    },
+  );
+
+  router.get("/google/callback", authLimiter, async (req: Request, res: Response) => {
+    const webBase = config.WEB_BASE_URL.replace(/\/$/, "");
+    const providerError =
+      typeof req.query["error"] === "string" ? req.query["error"].slice(0, 64) : null;
+    if (providerError) {
+      res.redirect(302, `${webBase}/account?googleError=${encodeURIComponent(providerError)}`);
+      return;
+    }
+
+    const code = typeof req.query["code"] === "string" ? req.query["code"] : "";
+    const state = typeof req.query["state"] === "string" ? req.query["state"] : "";
+    if (!code || !state) {
+      res.redirect(302, `${webBase}/account?googleError=missing_parameters`);
+      return;
+    }
+
+    const priorSessionToken = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const ua = req.header("user-agent");
+    try {
+      const result = await authService.handleGoogleCallback({
+        code,
+        state,
+        ...(priorSessionToken ? { priorSessionToken } : {}),
+        ...(req.correlationId ? { correlationId: req.correlationId } : {}),
+        ...(req.ip ? { ipAddress: req.ip } : {}),
+        ...(ua ? { userAgent: ua } : {}),
+      });
+      setSessionCookie(res, config, result.session);
+      const statusFlag = result.mode === "LINK" ? "linked" : "connected";
+      res.redirect(302, `${webBase}/account?google=${statusFlag}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Google Sign-In failed";
+      res.redirect(302, `${webBase}/account?googleError=${encodeURIComponent(msg)}`);
+    }
+  });
+
+  router.delete(
+    "/google/link",
+    requireSession(authService),
+    requireCsrf,
+    async (req: Request, res: Response) => {
+      const user = await authService.unlinkGoogleAccount(
+        req.authSession!.userId,
+        req.correlationId,
+      );
+      res.status(200).json({ user });
+    },
+  );
+
   router.delete(
     "/account",
     requireSession(authService),

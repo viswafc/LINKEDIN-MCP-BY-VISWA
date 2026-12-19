@@ -13,7 +13,14 @@ import { fetchBackendStatus } from "./services/systemApi.js";
 
 function resolveViewFromLocation(): NavTarget {
   const params = new URLSearchParams(window.location.search);
-  if (params.get("linkedin") === "connected") return "account";
+  if (
+    params.get("linkedin") === "connected" ||
+    params.get("google") === "connected" ||
+    params.get("google") === "linked" ||
+    params.has("googleError")
+  ) {
+    return "account";
+  }
   const tab = params.get("tab");
   if (tab === "publishing") return "publishing";
   if (tab === "calendar") return "calendar";
@@ -53,6 +60,7 @@ export function App() {
   const [view, setView] = useState<NavTarget>(() => resolveViewFromLocation());
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [oauthConfigured, setOauthConfigured] = useState(false);
+  const [googleSignInConfigured, setGoogleSignInConfigured] = useState(false);
 
   const navigate = useCallback((nextView: NavTarget, hash?: string) => {
     setView(nextView);
@@ -92,17 +100,25 @@ export function App() {
   useEffect(() => {
     const controller = new AbortController();
     void fetchBackendStatus(controller.signal)
-      .then((res) =>
-        setOauthConfigured(res.systemInfo.capabilities.linkedinIntegration.oauthConfigured),
-      )
-      .catch(() => setOauthConfigured(false));
+      .then((res) => {
+        setOauthConfigured(res.systemInfo.capabilities.linkedinIntegration.oauthConfigured);
+        setGoogleSignInConfigured(Boolean(res.systemInfo.capabilities.googleSignInConfigured));
+      })
+      .catch(() => {
+        setOauthConfigured(false);
+        setGoogleSignInConfigured(false);
+      });
 
     void fetchCurrentUser()
       .then((restored) => {
         if (!restored) return;
         setSession(restored);
         const params = new URLSearchParams(window.location.search);
-        if (params.get("linkedin") === "connected") {
+        if (
+          params.get("linkedin") === "connected" ||
+          params.get("google") === "connected" ||
+          params.get("google") === "linked"
+        ) {
           setView("account");
           window.history.replaceState({}, "", "/account");
         }
@@ -120,7 +136,7 @@ export function App() {
     }`;
 
   return (
-    <AppLayout isAuthenticated={Boolean(session)} onNavigate={navigate}>
+    <AppLayout activeView={view} isAuthenticated={Boolean(session)} onNavigate={navigate}>
       {session && (
         <div
           aria-label="Workspace navigation"
@@ -193,6 +209,7 @@ export function App() {
         />
       ) : (
         <AuthPage
+          googleSignInConfigured={googleSignInConfigured}
           onAuthenticated={(next) => {
             setSession(next);
             navigate("account");

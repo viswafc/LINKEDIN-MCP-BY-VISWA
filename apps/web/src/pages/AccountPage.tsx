@@ -8,11 +8,13 @@ import { StatusBadge } from "../components/StatusBadge.js";
 import {
   deleteUserAccount,
   disconnectLinkedInAccount,
+  getGoogleAuthStartUrl,
   initiateLinkedInConnect,
   listLinkedInAccounts,
   listOAuthGrants,
   logoutUser,
   revokeOAuthGrant,
+  unlinkGoogleAccount,
   updateLinkedInPublishingPolicy,
   type OAuthGrantSummary,
 } from "../services/authApi.js";
@@ -33,6 +35,7 @@ export function AccountPage({ user, csrfToken, oauthConfigured, onLoggedOut }: A
   const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(null);
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
+  const [googleLinked, setGoogleLinked] = useState(Boolean(user.googleLinked));
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -110,6 +113,51 @@ export function AccountPage({ user, csrfToken, oauthConfigured, onLoggedOut }: A
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
+            <h2 className="text-lg font-semibold text-slate-900">Google Sign-In</h2>
+            <p className="text-sm text-slate-600">
+              Link Google OIDC (`openid email profile`) for passwordless sign-in without email
+              verification dependencies. Separate from LinkedIn authorization.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <StatusBadge
+              tone={googleLinked ? "success" : "neutral"}
+              label={googleLinked ? "Google Linked" : "Not Linked"}
+            />
+            {!googleLinked ? (
+              <a
+                href={getGoogleAuthStartUrl("link")}
+                className="rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                Link Google Account
+              </a>
+            ) : (
+              user.hasPassword !== false && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setError(null);
+                    try {
+                      await unlinkGoogleAccount(csrfToken);
+                      setGoogleLinked(false);
+                      setNotice("Google Sign-In unlinked from this account.");
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Failed to unlink Google");
+                    }
+                  }}
+                  className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Unlink Google
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
             <h1 className="text-xl font-semibold text-slate-900">{user.displayName}</h1>
             <p className="text-sm text-slate-600">{user.email}</p>
             <div className="mt-2 flex gap-2">
@@ -156,6 +204,51 @@ export function AccountPage({ user, csrfToken, oauthConfigured, onLoggedOut }: A
           {notice}
         </div>
       )}
+
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Google Sign-In</h2>
+            <p className="text-sm text-slate-600">
+              Link Google OIDC (`openid email profile`) for passwordless sign-in without email
+              verification dependencies. Separate from LinkedIn authorization.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <StatusBadge
+              tone={googleLinked ? "success" : "neutral"}
+              label={googleLinked ? "Google Linked" : "Not Linked"}
+            />
+            {!googleLinked ? (
+              <a
+                href={getGoogleAuthStartUrl("link")}
+                className="rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                Link Google Account
+              </a>
+            ) : (
+              user.hasPassword !== false && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setError(null);
+                    try {
+                      await unlinkGoogleAccount(csrfToken);
+                      setGoogleLinked(false);
+                      setNotice("Google Sign-In unlinked from this account.");
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Failed to unlink Google");
+                    }
+                  }}
+                  className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Unlink Google
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -284,6 +377,51 @@ export function AccountPage({ user, csrfToken, oauthConfigured, onLoggedOut }: A
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Google Sign-In</h2>
+            <p className="text-sm text-slate-600">
+              Link Google OIDC (`openid email profile`) for passwordless sign-in without email
+              verification dependencies. Separate from LinkedIn authorization.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <StatusBadge
+              tone={googleLinked ? "success" : "neutral"}
+              label={googleLinked ? "Google Linked" : "Not Linked"}
+            />
+            {!googleLinked ? (
+              <a
+                href={getGoogleAuthStartUrl("link")}
+                className="rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                Link Google Account
+              </a>
+            ) : (
+              user.hasPassword !== false && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setError(null);
+                    try {
+                      await unlinkGoogleAccount(csrfToken);
+                      setGoogleLinked(false);
+                      setNotice("Google Sign-In unlinked from this account.");
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Failed to unlink Google");
+                    }
+                  }}
+                  className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Unlink Google
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
         <h2 className="text-lg font-semibold text-slate-900">Authorized AI Clients</h2>
         {grants.length === 0 ? (
           <p className="mt-2 text-sm text-slate-600">No active AI client OAuth 2.1 grants.</p>
@@ -325,11 +463,13 @@ export function AccountPage({ user, csrfToken, oauthConfigured, onLoggedOut }: A
         ) : (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <input
-              type="password"
+              type={user.hasPassword === false ? "text" : "password"}
               aria-label="Confirm password to delete account"
               value={deletePassword}
               onChange={(e) => setDeletePassword(e.target.value)}
-              placeholder="Enter password to confirm"
+              placeholder={
+                user.hasPassword === false ? "Type DELETE to confirm" : "Enter password to confirm"
+              }
               className="rounded-md border border-slate-300 px-3 py-1.5 text-xs"
             />
             <button

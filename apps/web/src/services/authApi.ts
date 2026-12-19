@@ -2,10 +2,12 @@ import {
   AuthSessionResponseSchema,
   LinkedAccountPermissionsSchema,
   LinkedAccountSummarySchema,
+  UserProfileSchema,
   type AuthSessionResponse,
   type LinkedAccountPermissions,
   type LinkedAccountSummary,
   type PublishingAuthorizationMode,
+  type UserProfile,
 } from "@linkedin-mcp/shared";
 import { z } from "zod";
 
@@ -104,6 +106,20 @@ export async function initiateLinkedInConnect(
   return z
     .object({ authorizeUrl: z.string().url(), expiresAt: z.string() })
     .parse(await res.json());
+}
+
+export function getGoogleAuthStartUrl(mode: "signin" | "link" = "signin"): string {
+  return `/api/v1/auth/google/start?mode=${mode}`;
+}
+
+export async function unlinkGoogleAccount(csrfToken: string): Promise<UserProfile> {
+  const res = await fetch("/api/v1/auth/google/link", {
+    method: "DELETE",
+    credentials: "include",
+    headers: { "x-csrf-token": csrfToken },
+  });
+  if (!res.ok) throw new Error(await readErrorMessage(res));
+  return z.object({ user: UserProfileSchema }).parse(await res.json()).user;
 }
 
 export async function fetchAccountPermissions(

@@ -29,6 +29,10 @@ import { createAuditService } from "./modules/audit/audit.service.js";
 import { createAuthRouter } from "./modules/auth/auth.routes.js";
 import { createAuthService, type AuthService } from "./modules/auth/auth.service.js";
 import {
+  createGoogleOidcProvider,
+  type GoogleOidcProvider,
+} from "./modules/auth/googleOidcProvider.js";
+import {
   createEmailDeliveryAdapter,
   type EmailDeliveryAdapter,
 } from "./modules/auth/emailAdapter.js";
@@ -108,6 +112,7 @@ export function createApp(options: {
   linkedInPublishingProvider?: LinkedInPublishingProvider;
   linkedInMediaProvider?: LinkedInMediaProvider;
   emailAdapter?: EmailDeliveryAdapter;
+  googleOidcProvider?: GoogleOidcProvider;
 }): AppInstance {
   const { config, logger, db, startedAtMs = Date.now() } = options;
   const app = express();
@@ -193,11 +198,14 @@ export function createApp(options: {
   });
   const provider = options.linkedInProvider ?? createLinkedInProviderAdapter();
 
+  const googleProvider = options.googleOidcProvider ?? createGoogleOidcProvider(config);
+
   const authService = createAuthService({
     prisma: db.prisma,
     config,
     audit,
     emailAdapter,
+    googleProvider,
   });
   const linkedInService = createLinkedInService({
     prisma: db.prisma,

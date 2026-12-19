@@ -13,7 +13,7 @@ Live Hosted Server: `https://linkedin-mcp-by-viswa-api.onrender.com`
 1. **MCP Endpoint:** `https://linkedin-mcp-by-viswa-api.onrender.com/mcp` (Streamable HTTP + OAuth 2.1 + PKCE `S256` + RFC 9728 / RFC 8414 + DCR + CIMD).
 2. **First-Time Onboarding:**
    - Add `https://linkedin-mcp-by-viswa-api.onrender.com/mcp` in your AI client.
-   - Complete OAuth login/consent in your browser.
+   - Sign in with **Continue with Google** (when `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are configured) or email/password, and complete OAuth consent in your browser.
    - Connect your LinkedIn account once on `https://linkedin-mcp-by-viswa-api.onrender.com/account` (or ask your AI to run `get_linkedin_connect_url`).
    - _(Optional)_ To allow one-step publishing from chat without visiting the web UI for every post, switch **AI Publishing Mode** to **Direct Publishing Mode** on `/account` (defaults to **Review Mode**, and AI clients can inspect or revoke via `get_publishing_policy` / `disable_direct_publishing`).
    - Return to your AI chat to create drafts, attach up to `20` images or PDF documents (`create_and_publish_post` / `ingest_media_from_chat` with ChatGPT `openai/fileParams` `imageFile`/`imageFiles`, WebP->PNG & PDF->PNG conversion, HTTPS URL, or Base64), preview, schedule, and publish.

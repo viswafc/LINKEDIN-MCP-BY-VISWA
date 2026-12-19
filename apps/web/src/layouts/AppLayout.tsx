@@ -1,16 +1,31 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { APP_NAME, REPOSITORY_URL } from "@linkedin-mcp/shared";
 
 export type NavTarget =
   "overview" | "integrations" | "account" | "publishing" | "calendar" | "privacy" | "terms";
 
+type ActiveNavKey =
+  "features" | "how-it-works" | "integrations" | "security" | "documentation" | null;
+
 interface AppLayoutProps {
   children: ReactNode;
+  activeView?: NavTarget;
   isAuthenticated?: boolean;
   onNavigate?: (view: NavTarget, hash?: string) => void;
 }
 
-export function AppLayout({ children, isAuthenticated = false, onNavigate }: AppLayoutProps) {
+function resolveNavFromHash(hash: string): ActiveNavKey {
+  if (hash === "#how-it-works") return "how-it-works";
+  if (hash === "#security") return "security";
+  return "features";
+}
+
+export function AppLayout({
+  children,
+  activeView = "overview",
+  isAuthenticated = false,
+  onNavigate,
+}: AppLayoutProps) {
   const [dark, setDark] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem("linkedin-mcp-theme") === "dark";
@@ -18,6 +33,12 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
       return false;
     }
   });
+  const [activeNav, setActiveNav] = useState<ActiveNavKey>(() => {
+    if (activeView === "integrations") return "integrations";
+    if (activeView !== "overview") return null;
+    return typeof window !== "undefined" ? resolveNavFromHash(window.location.hash) : "features";
+  });
+  const clickLockUntilRef = useRef<number>(0);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -28,18 +49,88 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
     }
   }, [dark]);
 
+  useEffect(() => {
+    if (activeView === "integrations") {
+      setActiveNav("integrations");
+      return;
+    }
+    if (activeView !== "overview") {
+      setActiveNav(null);
+      return;
+    }
+    setActiveNav(resolveNavFromHash(window.location.hash));
+
+    const onHashOrPop = () => {
+      if (window.location.pathname.replace(/\/+$/, "") === "/integrations") {
+        setActiveNav("integrations");
+      } else {
+        setActiveNav(resolveNavFromHash(window.location.hash));
+      }
+    };
+    window.addEventListener("hashchange", onHashOrPop);
+    window.addEventListener("popstate", onHashOrPop);
+
+    if (typeof IntersectionObserver === "undefined") {
+      return () => {
+        window.removeEventListener("hashchange", onHashOrPop);
+        window.removeEventListener("popstate", onHashOrPop);
+      };
+    }
+
+    const sectionPairs: Array<{ id: string; key: ActiveNavKey }> = [
+      { id: "capabilities", key: "features" },
+      { id: "how-it-works", key: "how-it-works" },
+      { id: "security", key: "security" },
+    ];
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (Date.now() < clickLockUntilRef.current) return;
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const match = sectionPairs.find((s) => s.id === entry.target.id);
+            if (match) {
+              setActiveNav(match.key);
+              break;
+            }
+          }
+        }
+      },
+      { rootMargin: "-88px 0px -55% 0px", threshold: 0.05 },
+    );
+
+    for (const { id } of sectionPairs) {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    }
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("hashchange", onHashOrPop);
+      window.removeEventListener("popstate", onHashOrPop);
+    };
+  }, [activeView]);
+
   const handleNavClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
     view: NavTarget,
     hash?: string,
+    navKey?: ActiveNavKey,
   ) => {
+    if (navKey !== undefined) {
+      clickLockUntilRef.current = Date.now() + 700;
+      setActiveNav(navKey);
+    }
     if (!onNavigate) return;
     e.preventDefault();
     onNavigate(view, hash);
   };
 
-  const navItemCls =
-    "relative z-10 rounded-full px-3.5 py-1.5 font-label text-label-lg font-semibold text-light-on-surface-variant transition-colors hover:text-light-on-surface whitespace-nowrap dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface";
+  const navLinkCls = (isActive: boolean) =>
+    `relative z-10 rounded-full px-3.5 py-1.5 font-label text-label-lg font-semibold whitespace-nowrap transition-colors duration-200 motion-reduce:transition-none ${
+      isActive
+        ? "bg-light-primary text-light-on-primary shadow-sm dark:bg-dark-primary dark:text-dark-on-primary"
+        : "text-light-on-surface-variant hover:text-light-on-surface dark:text-dark-on-surface-variant dark:hover:text-dark-on-surface"
+    }`;
 
   return (
     <div className="flex min-h-screen flex-col bg-light-background font-body text-light-on-background antialiased transition-colors selection:bg-light-primary selection:text-light-on-primary dark:bg-dark-background dark:text-dark-on-background">
@@ -70,29 +161,33 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
             <div className="hidden items-center rounded-full border border-light-outline-variant/60 bg-light-surface-container/80 p-1 dark:border-dark-outline-variant/60 dark:bg-dark-surface-container/80 lg:flex">
               <a
                 href="/#capabilities"
-                onClick={(e) => handleNavClick(e, "overview", "#capabilities")}
-                className="relative z-10 rounded-full bg-light-primary px-3.5 py-1.5 font-label text-label-lg font-semibold text-light-on-primary shadow-sm whitespace-nowrap dark:bg-dark-primary dark:text-dark-on-primary"
+                aria-current={activeNav === "features" ? "true" : undefined}
+                onClick={(e) => handleNavClick(e, "overview", "#capabilities", "features")}
+                className={navLinkCls(activeNav === "features")}
               >
                 Features
               </a>
               <a
                 href="/#how-it-works"
-                onClick={(e) => handleNavClick(e, "overview", "#how-it-works")}
-                className={navItemCls}
+                aria-current={activeNav === "how-it-works" ? "true" : undefined}
+                onClick={(e) => handleNavClick(e, "overview", "#how-it-works", "how-it-works")}
+                className={navLinkCls(activeNav === "how-it-works")}
               >
                 How It Works
               </a>
               <a
                 href="/integrations"
-                onClick={(e) => handleNavClick(e, "integrations")}
-                className={navItemCls}
+                aria-current={activeNav === "integrations" ? "page" : undefined}
+                onClick={(e) => handleNavClick(e, "integrations", undefined, "integrations")}
+                className={navLinkCls(activeNav === "integrations")}
               >
                 AI Integrations
               </a>
               <a
                 href="/#security"
-                onClick={(e) => handleNavClick(e, "overview", "#security")}
-                className={navItemCls}
+                aria-current={activeNav === "security" ? "true" : undefined}
+                onClick={(e) => handleNavClick(e, "overview", "#security", "security")}
+                className={navLinkCls(activeNav === "security")}
               >
                 Security
               </a>
@@ -100,7 +195,7 @@ export function AppLayout({ children, isAuthenticated = false, onNavigate }: App
                 href={`${REPOSITORY_URL}#readme`}
                 target="_blank"
                 rel="noreferrer"
-                className={navItemCls}
+                className={navLinkCls(activeNav === "documentation")}
               >
                 Documentation
               </a>

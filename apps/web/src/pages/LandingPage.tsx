@@ -508,7 +508,7 @@ export function LandingPage({ onNavigate, isAuthenticated = false }: LandingPage
       </section>
 
       {/* Product Capabilities (2x3 Grid — Exact Stitch Layout) */}
-      <section id="capabilities">
+      <section id="capabilities" className="scroll-mt-[88px]">
         <div className="mb-gutter-lg flex flex-col gap-gutter-xs">
           <h2 className="font-headline text-headline-lg font-semibold text-light-on-surface dark:text-dark-on-surface">
             Product Capabilities
@@ -598,7 +598,7 @@ export function LandingPage({ onNavigate, isAuthenticated = false }: LandingPage
       </section>
 
       {/* How It Works (Exact Stitch Layout) */}
-      <section id="how-it-works">
+      <section id="how-it-works" className="scroll-mt-[88px]">
         <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-gutter-lg dark:border-dark-outline-variant dark:bg-dark-surface-container md:p-gutter-xl">
           <h2 className="mb-gutter-lg font-headline text-headline-lg font-semibold text-light-on-surface dark:text-dark-on-surface">
             How It Works
@@ -647,7 +647,7 @@ export function LandingPage({ onNavigate, isAuthenticated = false }: LandingPage
       </section>
 
       {/* Security & Privacy Architecture (Exact Stitch 3D Vault Split) */}
-      <section id="security">
+      <section id="security" className="scroll-mt-[88px]">
         <div className="grid grid-cols-1 items-center gap-gutter-xl rounded-xl border border-light-outline-variant bg-light-surface-container-lowest p-gutter-lg shadow-sm dark:border-dark-outline-variant dark:bg-dark-surface-container-low md:p-gutter-xl lg:grid-cols-12">
           <div className="lg:col-span-5">
             <img

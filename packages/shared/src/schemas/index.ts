@@ -32,6 +32,7 @@ export const SystemInfoResponseSchema = z.object({
   capabilities: z.object({
     implemented: z.array(z.string()),
     linkedinIntegration: LinkedInIntegrationStatusSchema,
+    googleSignInConfigured: z.boolean().default(false),
   }),
   mcp: z.object({
     enabled: z.boolean(),

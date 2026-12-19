@@ -639,4 +639,106 @@ describe("Authentication & Account Management UI", () => {
 
     vi.unstubAllGlobals();
   });
+
+  it("renders Google Sign-In button on AuthPage and supports Google unlink and passwordless DELETE on AccountPage", async () => {
+    const onLoggedOut = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/api/v1/linkedin/accounts")) {
+          return new Response(JSON.stringify({ accounts: [] }), { status: 200 });
+        }
+        if (url.includes("/api/v1/oauth/grants")) {
+          return new Response(JSON.stringify({ grants: [] }), { status: 200 });
+        }
+        if (url.includes("/api/v1/auth/google/link") && init?.method === "DELETE") {
+          return new Response(
+            JSON.stringify({
+              user: {
+                id: "22222222-2222-4222-8222-222222222222",
+                email: "g@example.com",
+                displayName: "Google User",
+                emailVerified: true,
+                googleLinked: false,
+                hasPassword: true,
+                status: "ACTIVE",
+                createdAt: new Date().toISOString(),
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/api/v1/auth/account") && init?.method === "DELETE") {
+          return new Response(JSON.stringify({ status: "deleted" }), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }),
+    );
+
+    const { unmount } = render(
+      <AuthPage googleSignInConfigured={true} onAuthenticated={vi.fn()} />,
+    );
+    expect(screen.getByRole("link", { name: /Continue with Google/i })).toBeInTheDocument();
+    unmount();
+
+    // Password + Google user unlinks Google
+    const { unmount: unmountAccount } = render(
+      <AccountPage
+        user={{
+          id: "22222222-2222-4222-8222-222222222222",
+          email: "g@example.com",
+          displayName: "Google User",
+          emailVerified: true,
+          googleLinked: true,
+          hasPassword: true,
+          status: "ACTIVE",
+          createdAt: new Date().toISOString(),
+        }}
+        csrfToken="csrf-123"
+        oauthConfigured={true}
+        onLoggedOut={onLoggedOut}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getAllByRole("button", { name: "Unlink Google" }).length).toBeGreaterThan(0);
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Unlink Google" })[0]!);
+    await waitFor(() => {
+      expect(screen.getAllByText("Not Linked").length).toBeGreaterThan(0);
+    });
+    unmountAccount();
+
+    // Google-only user deletes account with DELETE confirmation
+    render(
+      <AccountPage
+        user={{
+          id: "22222222-2222-4222-8222-222222222222",
+          email: "g@example.com",
+          displayName: "Google Only",
+          emailVerified: true,
+          googleLinked: true,
+          hasPassword: false,
+          status: "ACTIVE",
+          createdAt: new Date().toISOString(),
+        }}
+        csrfToken="csrf-123"
+        oauthConfigured={true}
+        onLoggedOut={onLoggedOut}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Delete Local Account" })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Delete Local Account" }));
+    fireEvent.change(screen.getByPlaceholderText(/Type DELETE to confirm/i), {
+      target: { value: "DELETE" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Permanent Deletion" }));
+    await waitFor(() => {
+      expect(onLoggedOut).toHaveBeenCalledTimes(1);
+    });
+
+    vi.unstubAllGlobals();
+  });
 });

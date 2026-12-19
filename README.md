@@ -8,7 +8,7 @@ An independent, chat-first, self-hostable Model Context Protocol (MCP) integrati
 **Live App:** `https://linkedin-mcp-by-viswa-api.onrender.com`  
 **Public MCP Endpoint:** `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`  
 **Release Candidate:** `v1.0.0` (MIT License)  
-**Status:** Production SaaS web UI, OAuth 2.1 + PKCE, `28` MCP tools (`create_and_publish_post`, native `openai/fileParams` single & multi-image ingestion up to `20` images, WebP->PNG and PDF->PNG conversion, `REVIEW`/`DIRECT`/`DRAFT_ONLY` modes, Little Text commentary escaping) deployed on Render Free + Neon PostgreSQL + Backblaze B2 + Resend. See [PROJECT_STATUS.md](PROJECT_STATUS.md), [INSTALL.md](INSTALL.md), [RELEASE_READINESS.md](RELEASE_READINESS.md), and [v1.0.0 Release Notes](docs/RELEASE_NOTES_v1.0.0.md).
+**Status:** `v1.0.0` Production Release — Stitch SaaS web UI, Google Sign-In OIDC (`openid email profile`), OAuth 2.1 + PKCE, `28` MCP tools (`create_and_publish_post`, native `openai/fileParams` single & multi-image ingestion up to `20` images, WebP->PNG and PDF->PNG conversion, `REVIEW`/`DIRECT`/`DRAFT_ONLY` modes, Little Text commentary escaping) deployed on Render Free + Neon PostgreSQL + Backblaze B2 + Resend. See [PROJECT_STATUS.md](PROJECT_STATUS.md), [INSTALL.md](INSTALL.md), [RELEASE_READINESS.md](RELEASE_READINESS.md), and [v1.0.0 Release Notes](docs/RELEASE_NOTES_v1.0.0.md).
 
 ## Vision and objectives
 

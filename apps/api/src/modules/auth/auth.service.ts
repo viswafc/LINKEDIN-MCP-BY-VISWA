@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PrismaClient, User } from "@prisma/client";
 import type { UserProfile } from "@linkedin-mcp/shared";
 import type { AppConfig } from "../../config/env.js";
@@ -10,6 +11,7 @@ import {
 } from "../../security/cryptoTokens.js";
 import type { AuditService } from "../audit/audit.service.js";
 import type { EmailDeliveryAdapter } from "./emailAdapter.js";
+import type { GoogleOidcProvider } from "./googleOidcProvider.js";
 
 export interface SessionContext {
   sessionId: string;
@@ -32,6 +34,8 @@ function toUserProfile(user: User): UserProfile {
     email: user.email,
     displayName: user.displayName,
     emailVerified: user.emailVerifiedAt !== null,
+    googleLinked: user.googleSubject !== null,
+    hasPassword: user.passwordHash !== null,
     status: user.status,
     createdAt: user.createdAt.toISOString(),
   };
@@ -46,8 +50,9 @@ export function createAuthService(deps: {
   config: AppConfig;
   audit: AuditService;
   emailAdapter: EmailDeliveryAdapter;
+  googleProvider?: GoogleOidcProvider;
 }) {
-  const { prisma, config, audit, emailAdapter } = deps;
+  const { prisma, config, audit, emailAdapter, googleProvider } = deps;
 
   function requireDb(): PrismaClient {
     if (!prisma) {
@@ -216,7 +221,9 @@ export function createAuthService(deps: {
         });
       }
 
-      const valid = await verifyPassword(user.passwordHash, input.password);
+      const valid = user.passwordHash
+        ? await verifyPassword(user.passwordHash, input.password)
+        : false;
       if (!valid) {
         await audit.record({
           userId: user.id,
@@ -490,12 +497,16 @@ export function createAuthService(deps: {
       if (!user) {
         throw new AppError({ statusCode: 404, code: "NOT_FOUND", message: "User not found" });
       }
-      const valid = await verifyPassword(user.passwordHash, password);
+      const valid = user.passwordHash
+        ? await verifyPassword(user.passwordHash, password)
+        : password === "DELETE";
       if (!valid) {
         throw new AppError({
           statusCode: 401,
           code: "UNAUTHORIZED",
-          message: "Password confirmation failed",
+          message: user.passwordHash
+            ? "Password confirmation failed"
+            : "Type DELETE to confirm Google-authenticated account deletion",
         });
       }
 
@@ -526,6 +537,265 @@ export function createAuthService(deps: {
         outcome: "SUCCESS",
         metadata: { action: "account_deleted" },
       });
+    },
+
+    async initiateGoogleAuth(input: {
+      mode: "SIGNIN" | "LINK";
+      userId?: string;
+      correlationId?: string;
+    }): Promise<{ authorizationUrl: string }> {
+      const db = requireDb();
+      if (!googleProvider?.isConfigured) {
+        throw new AppError({
+          statusCode: 503,
+          code: "CONFIGURATION_UNAVAILABLE",
+          message: "Google Sign-In is not configured on this server.",
+        });
+      }
+      if (input.mode === "LINK" && !input.userId) {
+        throw new AppError({
+          statusCode: 401,
+          code: "UNAUTHORIZED",
+          message: "Authentication is required to link a Google account.",
+        });
+      }
+
+      const state = generateOpaqueToken(32);
+      const nonce = generateOpaqueToken(24);
+      const codeVerifier = generateOpaqueToken(48);
+      const codeChallenge = createHash("sha256").update(codeVerifier, "ascii").digest("base64url");
+
+      await db.googleOAuthTransaction.create({
+        data: {
+          stateHash: hashOpaqueToken(state),
+          nonce,
+          codeVerifier,
+          mode: input.mode,
+          userId: input.mode === "LINK" ? (input.userId ?? null) : null,
+          expiresAt: new Date(Date.now() + 10 * 60_000),
+        },
+      });
+
+      const authorizationUrl = googleProvider.buildAuthorizationUrl({
+        state,
+        nonce,
+        codeChallenge,
+      });
+
+      await audit.record({
+        ...(input.userId ? { userId: input.userId } : {}),
+        eventType: "LOGIN_SUCCEEDED",
+        actorType: "USER",
+        ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+        outcome: "SUCCESS",
+        metadata: { provider: "google", action: "initiated", mode: input.mode },
+      });
+
+      return { authorizationUrl };
+    },
+
+    async handleGoogleCallback(input: {
+      code: string;
+      state: string;
+      priorSessionToken?: string;
+      correlationId?: string;
+      ipAddress?: string;
+      userAgent?: string;
+    }): Promise<{ mode: "SIGNIN" | "LINK"; session: IssuedSession }> {
+      const db = requireDb();
+      if (!googleProvider?.isConfigured) {
+        throw new AppError({
+          statusCode: 503,
+          code: "CONFIGURATION_UNAVAILABLE",
+          message: "Google Sign-In is not configured on this server.",
+        });
+      }
+
+      const stateHash = hashOpaqueToken(input.state);
+      const now = new Date();
+      const txRecord = await db.$transaction(async (tx) => {
+        const existing = await tx.googleOAuthTransaction.findUnique({ where: { stateHash } });
+        if (!existing || existing.consumedAt !== null || existing.expiresAt <= now) {
+          return null;
+        }
+        const updated = await tx.googleOAuthTransaction.updateMany({
+          where: { id: existing.id, consumedAt: null, expiresAt: { gt: now } },
+          data: { consumedAt: now },
+        });
+        return updated.count === 1 ? existing : null;
+      });
+
+      if (!txRecord) {
+        throw new AppError({
+          statusCode: 400,
+          code: "INVALID_STATE",
+          message: "Google authentication state is invalid or expired.",
+        });
+      }
+
+      const claims = await googleProvider.exchangeCodeAndVerifyIdToken({
+        code: input.code,
+        codeVerifier: txRecord.codeVerifier,
+        expectedNonce: txRecord.nonce,
+      });
+
+      if (txRecord.mode === "LINK") {
+        if (!txRecord.userId) {
+          throw new AppError({
+            statusCode: 401,
+            code: "UNAUTHORIZED",
+            message: "Authenticated user required for Google account linking.",
+          });
+        }
+        const existingGoogleOwner = await db.user.findUnique({
+          where: { googleSubject: claims.sub },
+        });
+        if (existingGoogleOwner && existingGoogleOwner.id !== txRecord.userId) {
+          throw new AppError({
+            statusCode: 409,
+            code: "CONFLICT",
+            message: "This Google account is already linked to another user.",
+          });
+        }
+        const linkedUser = await db.user.update({
+          where: { id: txRecord.userId },
+          data: {
+            googleSubject: claims.sub,
+            googleEmail: claims.email,
+            emailVerifiedAt: new Date(),
+          },
+        });
+        const session = await issueSession({
+          db,
+          user: linkedUser,
+          ...(input.ipAddress ? { ipAddress: input.ipAddress } : {}),
+          ...(input.userAgent ? { userAgent: input.userAgent } : {}),
+        });
+        await audit.record({
+          userId: linkedUser.id,
+          eventType: "LOGIN_SUCCEEDED",
+          actorType: "USER",
+          targetResourceType: "user",
+          targetResourceId: linkedUser.id,
+          ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+          outcome: "SUCCESS",
+          metadata: { provider: "google", action: "linked" },
+        });
+        return { mode: "LINK", session };
+      }
+
+      // SIGNIN mode: match ONLY by stable Google provider subject (never auto-link by email).
+      let user = await db.user.findUnique({ where: { googleSubject: claims.sub } });
+      if (user) {
+        if (user.status !== "ACTIVE") {
+          throw new AppError({
+            statusCode: 403,
+            code: "FORBIDDEN",
+            message: "Account is disabled",
+          });
+        }
+        if (user.googleEmail !== claims.email) {
+          user = await db.user.update({
+            where: { id: user.id },
+            data: { googleEmail: claims.email },
+          });
+        }
+        if (input.priorSessionToken) {
+          await db.userSession.updateMany({
+            where: { tokenHash: hashOpaqueToken(input.priorSessionToken), revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+        }
+      } else {
+        const collision = await db.user.findUnique({ where: { email: claims.email } });
+        if (collision) {
+          await audit.record({
+            userId: collision.id,
+            eventType: "LOGIN_FAILED",
+            actorType: "USER",
+            targetResourceType: "user",
+            targetResourceId: collision.id,
+            ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+            outcome: "DENIED",
+            metadata: { provider: "google", reason: "auto_link_blocked" },
+          });
+          throw new AppError({
+            statusCode: 409,
+            code: "CONFLICT",
+            message:
+              "An account with this email already exists. Sign in with your password first and link Google in Account settings.",
+          });
+        }
+
+        user = await db.user.create({
+          data: {
+            email: claims.email,
+            displayName: claims.displayName,
+            googleSubject: claims.sub,
+            googleEmail: claims.email,
+            emailVerifiedAt: new Date(),
+            passwordHash: null,
+          },
+        });
+        await audit.record({
+          userId: user.id,
+          eventType: "USER_REGISTERED",
+          actorType: "USER",
+          targetResourceType: "user",
+          targetResourceId: user.id,
+          ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+          outcome: "SUCCESS",
+          metadata: { provider: "google" },
+        });
+      }
+
+      const session = await issueSession({
+        db,
+        user,
+        ...(input.ipAddress ? { ipAddress: input.ipAddress } : {}),
+        ...(input.userAgent ? { userAgent: input.userAgent } : {}),
+      });
+      await audit.record({
+        userId: user.id,
+        eventType: "LOGIN_SUCCEEDED",
+        actorType: "USER",
+        targetResourceType: "user",
+        targetResourceId: user.id,
+        ...(input.correlationId ? { correlationId: input.correlationId } : {}),
+        outcome: "SUCCESS",
+        metadata: { provider: "google" },
+      });
+      return { mode: "SIGNIN", session };
+    },
+
+    async unlinkGoogleAccount(userId: string, correlationId?: string): Promise<UserProfile> {
+      const db = requireDb();
+      const user = await db.user.findUnique({ where: { id: userId } });
+      if (!user) {
+        throw new AppError({ statusCode: 404, code: "NOT_FOUND", message: "User not found" });
+      }
+      if (!user.passwordHash) {
+        throw new AppError({
+          statusCode: 409,
+          code: "INVALID_STATE",
+          message: "Cannot unlink Google on an account without a password.",
+        });
+      }
+      const updated = await db.user.update({
+        where: { id: userId },
+        data: { googleSubject: null, googleEmail: null },
+      });
+      await audit.record({
+        userId,
+        eventType: "SESSION_REVOKED",
+        actorType: "USER",
+        targetResourceType: "user",
+        targetResourceId: userId,
+        ...(correlationId ? { correlationId } : {}),
+        outcome: "SUCCESS",
+        metadata: { provider: "google", action: "unlinked" },
+      });
+      return toUserProfile(updated);
     },
   };
 }

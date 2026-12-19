@@ -114,7 +114,9 @@ model SystemMetadata {
 model User {
   id              String     @id @default(uuid()) @db.Uuid
   email           String     @unique @db.VarChar(320)
-  passwordHash    String     @map("password_hash") @db.Text
+  passwordHash    String?    @map("password_hash") @db.Text
+  googleSubject   String?    @unique @map("google_subject") @db.VarChar(255)
+  googleEmail     String?    @map("google_email") @db.VarChar(320)
   displayName     String     @map("display_name") @db.VarChar(120)
   emailVerifiedAt DateTime?  @map("email_verified_at") @db.Timestamptz(6)
   status          UserStatus @default(ACTIVE)
@@ -122,6 +124,7 @@ model User {
   updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   sessions               UserSession[]
+  googleTransactions     GoogleOAuthTransaction[]
   emailVerificationTokens EmailVerificationToken[]
   passwordResetTokens    PasswordResetToken[]
   linkedAccounts         LinkedAccount[]
@@ -187,6 +190,24 @@ model PasswordResetToken {
 
   @@index([userId])
   @@map("password_reset_tokens")
+}
+
+/// Short-lived, single-use Google OIDC transaction for Sign-In or explicit account linking.
+model GoogleOAuthTransaction {
+  id           String    @id @default(uuid()) @db.Uuid
+  stateHash    String    @unique @map("state_hash") @db.Char(64)
+  nonce        String    @db.VarChar(128)
+  codeVerifier String    @map("code_verifier") @db.VarChar(128)
+  mode         String    @default("SIGNIN") @db.VarChar(16)
+  userId       String?   @map("user_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt   DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("google_oauth_transactions")
 }
 
 /// Domain B: Authorized external LinkedIn account bound strictly to one owner user.

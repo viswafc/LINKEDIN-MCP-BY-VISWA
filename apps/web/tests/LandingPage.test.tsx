@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "../src/App.js";
 import { LandingPage } from "../src/pages/LandingPage.js";
@@ -305,12 +305,26 @@ describe("Web Application Foundation", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "AI Integrations" }));
     expect(window.location.pathname).toBe("/integrations");
+    expect(screen.getByRole("link", { name: "AI Integrations" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "Features" })).not.toHaveAttribute("aria-current");
 
     fireEvent.click(screen.getByRole("link", { name: "Features" }));
     expect(window.location.pathname).toBe("/");
+    expect(screen.getByRole("link", { name: "Features" })).toHaveAttribute("aria-current", "true");
 
     fireEvent.click(screen.getByRole("link", { name: "How It Works" }));
+    expect(screen.getByRole("link", { name: "How It Works" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    expect(screen.getByRole("link", { name: "Features" })).not.toHaveAttribute("aria-current");
+
     fireEvent.click(screen.getByRole("link", { name: "Security" }));
+    expect(screen.getByRole("link", { name: "Security" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("link", { name: "How It Works" })).not.toHaveAttribute("aria-current");
     fireEvent.click(screen.getByRole("button", { name: /Dark Mode|Light Mode/ }));
     fireEvent.click(screen.getByRole("link", { name: "Get Started" }));
     expect(window.location.pathname).toBe("/account");
@@ -322,6 +336,76 @@ describe("Web Application Foundation", () => {
     });
 
     window.history.pushState(null, "", "/");
+    vi.unstubAllGlobals();
+  });
+
+  it("updates active nav indicator via IntersectionObserver scroll-spy and hashchange", async () => {
+    let observerCallback:
+      ((entries: Array<{ isIntersecting: boolean; target: Element }>) => void) | null = null;
+    class MockIntersectionObserver {
+      constructor(cb: (entries: Array<{ isIntersecting: boolean; target: Element }>) => void) {
+        observerCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/auth/me")) {
+          return new Response(JSON.stringify({ error: { message: "Unauthorized" } }), {
+            status: 401,
+          });
+        }
+        return new Response(JSON.stringify({ version: "1.0.0", mcp: { toolCount: 28 } }), {
+          status: 200,
+        });
+      }),
+    );
+
+    window.history.pushState(null, "", "/");
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Features" })).toBeInTheDocument();
+    });
+
+    await waitFor(() => {
+      expect(document.getElementById("security")).not.toBeNull();
+    });
+    const securitySection = document.getElementById("security")!;
+    expect(observerCallback).not.toBeNull();
+
+    act(() => {
+      observerCallback!([{ isIntersecting: true, target: securitySection! }]);
+    });
+    expect(screen.getByRole("link", { name: "Security" })).toHaveAttribute("aria-current", "true");
+
+    window.history.pushState(null, "", "/#how-it-works");
+    fireEvent(window, new HashChangeEvent("hashchange"));
+    expect(screen.getByRole("link", { name: "How It Works" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+
+    window.history.pushState(null, "", "/integrations");
+    fireEvent(window, new PopStateEvent("popstate"));
+    window.history.pushState(null, "", "/");
+    fireEvent(window, new PopStateEvent("popstate"));
+
+    // Brand click navigates home
+    fireEvent.click(screen.getByRole("link", { name: /LinkedIn MCP logo/i }));
+    expect(window.location.pathname).toBe("/");
+
+    // ?googleError= surfaces on auth view cleanly
+    window.history.pushState(null, "", "/?googleError=Access+denied");
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText("Access denied")).toBeInTheDocument();
+    });
+    window.history.pushState(null, "", "/");
+
     vi.unstubAllGlobals();
   });
 });
