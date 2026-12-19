@@ -67,6 +67,11 @@ const envSchema = z
       .string()
       .url()
       .default("http://127.0.0.1:3000/api/v1/linkedin/oauth/callback"),
+
+    // v1.0.0: Google Sign-In OAuth 2.0 / OIDC (optional in dev/test)
+    GOOGLE_CLIENT_ID: optionalNonEmpty,
+    GOOGLE_CLIENT_SECRET: optionalNonEmpty,
+    GOOGLE_REDIRECT_URI: optionalNonEmpty,
     LINKEDIN_SCOPES: z
       .string()
       .default("openid profile email w_member_social")
@@ -226,6 +231,8 @@ export type AppConfig = z.infer<typeof envSchema> & {
   effectiveIssuerUrl: string;
   effectiveMcpResourceUrl: string;
   linkedinConfigured: boolean;
+  googleConfigured: boolean;
+  effectiveGoogleRedirectUri: string;
 };
 
 export function parseEnv(rawEnv: Record<string, string | undefined>): AppConfig {
@@ -245,6 +252,9 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppConfig 
   const effectiveIssuerUrl = parsed.data.AUTH_ISSUER_URL ?? parsed.data.APP_BASE_URL;
   const effectiveMcpResourceUrl =
     parsed.data.MCP_RESOURCE_URL ?? `${parsed.data.APP_BASE_URL.replace(/\/$/, "")}/mcp`;
+  const effectiveGoogleRedirectUri =
+    parsed.data.GOOGLE_REDIRECT_URI ??
+    `${parsed.data.APP_BASE_URL.replace(/\/$/, "")}/api/v1/auth/google/callback`;
 
   return {
     ...parsed.data,
@@ -254,5 +264,7 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppConfig 
     linkedinConfigured: Boolean(
       parsed.data.LINKEDIN_CLIENT_ID && parsed.data.LINKEDIN_CLIENT_SECRET,
     ),
+    googleConfigured: Boolean(parsed.data.GOOGLE_CLIENT_ID && parsed.data.GOOGLE_CLIENT_SECRET),
+    effectiveGoogleRedirectUri,
   };
 }

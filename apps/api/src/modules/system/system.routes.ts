@@ -32,6 +32,7 @@ export function buildSystemInfoPayload(config: AppConfig): SystemInfoResponse {
     environment: config.NODE_ENV,
     capabilities: {
       implemented: [...INFRASTRUCTURE_CAPABILITIES],
+      googleSignInConfigured: config.googleConfigured,
       linkedinIntegration: {
         available: config.linkedinConfigured && config.LINKEDIN_LIVE_PUBLISH_ENABLED,
         oauthConfigured: config.linkedinConfigured,

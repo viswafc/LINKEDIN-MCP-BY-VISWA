@@ -305,12 +305,26 @@ describe("Web Application Foundation", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "AI Integrations" }));
     expect(window.location.pathname).toBe("/integrations");
+    expect(screen.getByRole("link", { name: "AI Integrations" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "Features" })).not.toHaveAttribute("aria-current");
 
     fireEvent.click(screen.getByRole("link", { name: "Features" }));
     expect(window.location.pathname).toBe("/");
+    expect(screen.getByRole("link", { name: "Features" })).toHaveAttribute("aria-current", "true");
 
     fireEvent.click(screen.getByRole("link", { name: "How It Works" }));
+    expect(screen.getByRole("link", { name: "How It Works" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    expect(screen.getByRole("link", { name: "Features" })).not.toHaveAttribute("aria-current");
+
     fireEvent.click(screen.getByRole("link", { name: "Security" }));
+    expect(screen.getByRole("link", { name: "Security" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("link", { name: "How It Works" })).not.toHaveAttribute("aria-current");
     fireEvent.click(screen.getByRole("button", { name: /Dark Mode|Light Mode/ }));
     fireEvent.click(screen.getByRole("link", { name: "Get Started" }));
     expect(window.location.pathname).toBe("/account");

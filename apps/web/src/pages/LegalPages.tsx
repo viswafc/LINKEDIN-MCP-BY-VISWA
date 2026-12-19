@@ -37,8 +37,11 @@ export function PrivacyPolicyPage({ onBackHome }: LegalPageProps) {
         </h2>
         <ul className="list-disc space-y-1.5 pl-5 text-sm text-slate-600 dark:text-slate-300">
           <li>
-            <strong>Account Credentials:</strong> Email address, display name, and an Argon2id hash
-            of your application password (plaintext passwords are never stored).
+            <strong>Account Credentials:</strong> Email address, display name, and either an
+            Argon2id password hash (plaintext passwords are never stored) or, when you choose
+            Continue with Google, your verified Google OpenID Connect subject identifier (`sub`) and
+            email using only `openid`, `email`, and `profile` scopes (Google Drive access is never
+            requested for authentication).
           </li>
           <li>
             <strong>LinkedIn Authorization Data:</strong> LinkedIn member identifier (`sub`),
