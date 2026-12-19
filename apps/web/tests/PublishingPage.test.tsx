@@ -866,4 +866,237 @@ describe("PublishingPage UI", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Archive blocked");
     });
   });
+
+  it("supports multi-image selection, reordering, altText, removal, and multi-image preview", async () => {
+    const mediaIds = [
+      "77777777-7777-4777-8777-777777777771",
+      "77777777-7777-4777-8777-777777777772",
+    ];
+    let uploadIdx = 0;
+    let savedMediaCount = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url.includes("/api/v1/linkedin/accounts")) {
+          return new Response(
+            JSON.stringify({
+              accounts: [
+                {
+                  id: "22222222-2222-4222-8222-222222222222",
+                  userId: "u1",
+                  provider: "linkedin",
+                  providerSubject: "sub-1",
+                  displayName: "Viswa",
+                  email: null,
+                  avatarUrl: null,
+                  grantedScopes: ["openid", "profile", "email", "w_member_social"],
+                  status: "CONNECTED",
+                  publishingMode: "REVIEW",
+                  directPublishEnabledAt: null,
+                  tokenExpiresAt: null,
+                  lastValidatedAt: null,
+                  createdAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString(),
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/api/v1/media/batch") && method === "POST") {
+          const body = JSON.parse(String(init?.body)) as {
+            items: Array<{ fileName: string }>;
+          };
+          const id = mediaIds[uploadIdx++]!;
+          return new Response(
+            JSON.stringify({
+              assets: [
+                {
+                  asset: {
+                    id,
+                    ownerUserId: "u1",
+                    linkedAccountId: "22222222-2222-4222-8222-222222222222",
+                    mediaType: "IMAGE",
+                    mimeType: "image/png",
+                    fileName: body.items[0]!.fileName,
+                    fileSizeBytes: 68,
+                    sha256: "a".repeat(64),
+                    providerAssetUrn: `urn:li:image:${uploadIdx}`,
+                    status: "READY",
+                    createdAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString(),
+                  },
+                  altText: null,
+                },
+              ],
+              pdfPagesConverted: 0,
+            }),
+            { status: 201 },
+          );
+        }
+        if (url.endsWith("/api/v1/drafts") && method === "POST") {
+          const body = JSON.parse(String(init?.body)) as {
+            text: string;
+            mediaAttachments?: Array<{ mediaAssetId: string; altText?: string | null }>;
+          };
+          savedMediaCount = body.mediaAttachments?.length ?? 0;
+          return new Response(
+            JSON.stringify({
+              draft: {
+                id: "33333333-3333-4333-8333-333333333333",
+                ownerUserId: "u1",
+                linkedAccountId: "22222222-2222-4222-8222-222222222222",
+                currentVersionId: "44444444-4444-4444-8444-444444444444",
+                versionCount: 1,
+                status: "ACTIVE",
+                currentVersion: {
+                  id: "44444444-4444-4444-8444-444444444444",
+                  draftId: "33333333-3333-4333-8333-333333333333",
+                  versionNumber: 1,
+                  text: body.text,
+                  visibility: "PUBLIC",
+                  mediaAssetId: body.mediaAttachments?.[0]?.mediaAssetId ?? null,
+                  mediaAttachments: (body.mediaAttachments ?? []).map((m, position) => ({
+                    mediaAssetId: m.mediaAssetId,
+                    position,
+                    altText: m.altText ?? null,
+                  })),
+                  contentHash: "a".repeat(64),
+                  createdByUserId: "u1",
+                  createdAt: new Date().toISOString(),
+                },
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                archivedAt: null,
+              },
+            }),
+            { status: 201 },
+          );
+        }
+        if (url.includes("/preview")) {
+          return new Response(
+            JSON.stringify({
+              preview: {
+                draftId: "33333333-3333-4333-8333-333333333333",
+                draftVersionId: "44444444-4444-4444-8444-444444444444",
+                versionNumber: 1,
+                text: "Multi-image post",
+                visibility: "PUBLIC",
+                characterCount: 16,
+                contentHash: "a".repeat(64),
+                destinationAccount: {
+                  id: "22222222-2222-4222-8222-222222222222",
+                  displayName: "Viswa",
+                  status: "CONNECTED",
+                  grantedScopes: ["w_member_social"],
+                },
+                requiredPermissions: ["w_member_social"],
+                mediaAssets: [
+                  { mediaAssetId: mediaIds[1]!, position: 0, altText: "Second first" },
+                  { mediaAssetId: mediaIds[0]!, position: 1, altText: null },
+                ],
+                validation: {
+                  valid: true,
+                  characterCount: 16,
+                  maxCharacters: 3000,
+                  errors: [],
+                  warnings: [],
+                  accountReady: true,
+                  missingPermissions: [],
+                },
+                published: false,
+                createdAt: new Date().toISOString(),
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/api/v1/publications")) {
+          return new Response(JSON.stringify({ publications: [] }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ drafts: [], versions: [] }), { status: 200 });
+      }),
+    );
+
+    render(<PublishingPage csrfToken="csrf-multi" />);
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: /Viswa/ })).toBeInTheDocument();
+    });
+
+    const fileInput = screen.getByLabelText("Add Images / PDFs") as HTMLInputElement;
+    const f1 = new File([new Uint8Array([137, 80, 78, 71])], "one.png", { type: "image/png" });
+    const f2 = new File([new Uint8Array([137, 80, 78, 71])], "two.png", { type: "image/png" });
+    fireEvent.change(fileInput, { target: { files: [f1, f2] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Images & Certificate PDFs \(2 \/ 20\)/)).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText("Alt text for image 2"), {
+      target: { value: "Second first" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Move image 2 up" }));
+    fireEvent.change(screen.getByLabelText("Alt text for image 1"), {
+      target: { value: "Logo alt text" },
+    });
+    fireEvent.change(screen.getByLabelText("Post Text"), {
+      target: { value: "Multi-image post" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+
+    await waitFor(() => {
+      expect(savedMediaCount).toBe(2);
+      expect(screen.getByRole("button", { name: "Generate Exact Preview" })).toBeEnabled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate Exact Preview" }));
+    await waitFor(() => {
+      expect(screen.getByText(/Attached Images \(2\):/)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Move image 1 down" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove image 2" }));
+    await waitFor(() => {
+      expect(screen.getByText(/Images & Certificate PDFs \(1 \/ 20\)/)).toBeInTheDocument();
+    });
+
+    const dropzone = screen.getByText("Drag and drop images or PDFs here");
+    fireEvent.dragOver(dropzone);
+    fireEvent.dragLeave(dropzone);
+    fireEvent.drop(dropzone, { dataTransfer: { files: [f1] } });
+    await waitFor(() => {
+      expect(screen.getByText(/Images & Certificate PDFs \(2 \/ 20\)/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Move image 2 up" }));
+    fireEvent.change(screen.getByLabelText("Alt text for image 1"), {
+      target: { value: "Logo alt text" },
+    });
+
+    // Replace first image with a PDF file to exercise non-image preview fallback
+    const replaceBtns = screen.getAllByRole("button", { name: "Replace" });
+    fireEvent.click(replaceBtns[0]!);
+    const hiddenInputs = document.querySelectorAll('input[type="file"]');
+    const replaceInput = hiddenInputs[1] as HTMLInputElement;
+    const pdfFile = new File([new Uint8Array([37, 80, 68, 70])], "cert.pdf", {
+      type: "application/pdf",
+    });
+    fireEvent.change(replaceInput, { target: { files: [pdfFile] } });
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent(/Uploaded 1 image/);
+    });
+
+    // Selecting > 20 files shows validation error
+    const tooMany = Array.from(
+      { length: 21 },
+      (_, idx) =>
+        new File([new Uint8Array([137, 80, 78, 71])], `img-${idx}.png`, { type: "image/png" }),
+    );
+    fireEvent.change(fileInput, { target: { files: tooMany } });
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/Maximum 20 images/);
+    });
+  });
 });

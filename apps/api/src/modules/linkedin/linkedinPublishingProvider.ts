@@ -1,4 +1,5 @@
 import {
+  LINKEDIN_MAX_IMAGES_PER_POST,
   LINKEDIN_POST_MAX_LENGTH,
   type FailureCategory,
   type MediaType,
@@ -40,6 +41,7 @@ export interface LinkedInPostMediaAttachment {
   providerAssetUrn: string;
   mediaType: MediaType;
   title?: string;
+  altText?: string | null;
 }
 
 export interface LinkedInPublishingProvider {
@@ -47,7 +49,7 @@ export interface LinkedInPublishingProvider {
   publishTextPost(
     ctx: { accessToken: string; apiVersion: string; timeoutMs: number },
     intent: CanonicalPublicationIntent,
-    media?: LinkedInPostMediaAttachment,
+    media?: LinkedInPostMediaAttachment | LinkedInPostMediaAttachment[],
   ): Promise<ProviderPublishOutcome>;
 }
 
@@ -78,6 +80,54 @@ export function createLinkedInPublishingProvider(
         };
       }
 
+      const mediaList = Array.isArray(media) ? media : media ? [media] : [];
+      if (mediaList.length > LINKEDIN_MAX_IMAGES_PER_POST) {
+        return {
+          kind: "FAILED",
+          errorCategory: "PROVIDER_VALIDATION_FAILED",
+          statusCode: 400,
+          requestId: null,
+          safeMessage: `Attachment count (${mediaList.length}) exceeds LinkedIn multi-image limit (${LINKEDIN_MAX_IMAGES_PER_POST}).`,
+        };
+      }
+      if (mediaList.length >= 2 && mediaList.some((m) => m.mediaType !== "IMAGE")) {
+        return {
+          kind: "FAILED",
+          errorCategory: "PROVIDER_VALIDATION_FAILED",
+          statusCode: 400,
+          requestId: null,
+          safeMessage: "LinkedIn multi-image posts only support IMAGE attachments.",
+        };
+      }
+
+      const contentBlock =
+        mediaList.length === 0
+          ? {}
+          : mediaList.length === 1
+            ? {
+                content: {
+                  media: {
+                    id: mediaList[0]!.providerAssetUrn,
+                    ...(mediaList[0]!.mediaType !== "IMAGE" && mediaList[0]!.title
+                      ? { title: mediaList[0]!.title }
+                      : {}),
+                    ...(mediaList[0]!.mediaType === "IMAGE" && mediaList[0]!.altText
+                      ? { altText: mediaList[0]!.altText }
+                      : {}),
+                  },
+                },
+              }
+            : {
+                content: {
+                  multiImage: {
+                    images: mediaList.map((m) => ({
+                      id: m.providerAssetUrn,
+                      ...(m.altText ? { altText: m.altText } : {}),
+                    })),
+                  },
+                },
+              };
+
       const commentary = formatLinkedInCommentary(intent.text);
       const payload = {
         author: intent.providerAuthorUrn,
@@ -88,16 +138,7 @@ export function createLinkedInPublishingProvider(
           targetEntities: [],
           thirdPartyDistributionChannels: [],
         },
-        ...(media
-          ? {
-              content: {
-                media: {
-                  id: media.providerAssetUrn,
-                  ...(media.mediaType !== "IMAGE" && media.title ? { title: media.title } : {}),
-                },
-              },
-            }
-          : {}),
+        ...contentBlock,
         lifecycleState: "PUBLISHED",
         isReshareDisabledByAuthor: false,
       };

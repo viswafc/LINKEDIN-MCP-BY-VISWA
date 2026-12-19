@@ -16,11 +16,11 @@ Live Hosted Server: `https://linkedin-mcp-by-viswa-api.onrender.com`
    - Complete OAuth login/consent in your browser.
    - Connect your LinkedIn account once on `https://linkedin-mcp-by-viswa-api.onrender.com/account` (or ask your AI to run `get_linkedin_connect_url`).
    - _(Optional)_ To allow one-step publishing from chat without visiting the web UI for every post, switch **AI Publishing Mode** to **Direct Publishing Mode** on `/account` (defaults to **Review Mode**, and AI clients can inspect or revoke via `get_publishing_policy` / `disable_direct_publishing`).
-   - Return to your AI chat to create drafts, attach images directly (`create_and_publish_post` / `ingest_media_from_chat` with ChatGPT `openai/fileParams`, WebP->PNG conversion, HTTPS URL, or Base64), preview, schedule, and publish.
+   - Return to your AI chat to create drafts, attach up to `20` images or PDF documents (`create_and_publish_post` / `ingest_media_from_chat` with ChatGPT `openai/fileParams` `imageFile`/`imageFiles`, WebP->PNG & PDF->PNG conversion, HTTPS URL, or Base64), preview, schedule, and publish.
 
 ### Client-Specific Setup
 
-- **ChatGPT (Custom MCP Connector):** Add `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`. Supports OAuth 2.1 with CIMD (`client_id_metadata_document_supported: true`) and DCR fallback (`/oauth/register`). **Note:** If you connected before `c54fa6d` and ChatGPT still shows only `base64Data`/`sourceUrl` on `ingest_media_from_chat`, click **Refresh** (or delete and re-add the connector) in **Settings -> Apps & Connectors** so ChatGPT drops its cached tool schema and loads `create_and_publish_post` + `imageFile` (`_meta["openai/fileParams"]`).
+- **ChatGPT (Custom MCP Connector):** Add `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`. Supports OAuth 2.1 with CIMD (`client_id_metadata_document_supported: true`) and DCR fallback (`/oauth/register`). **Note:** If you connected before the latest release and ChatGPT still shows an older schema, click **Refresh** (or delete and re-add the connector) in **Settings -> Apps & Connectors** so ChatGPT loads `create_and_publish_post` + `imageFile` / `imageFiles` (`_meta["openai/fileParams"]`).
 - **Claude (`claude.ai` Custom Connector / Claude Desktop / Claude Code):**
   - Web custom connector: `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`
   - Claude Code: `claude mcp add --transport http linkedin-mcp https://linkedin-mcp-by-viswa-api.onrender.com/mcp`

@@ -9,8 +9,10 @@
 
 ## Highlights
 
-- **28 Authenticated MCP Tools:** Complete LinkedIn workflow over Streamable HTTP (`/mcp`) including `create_and_publish_post`, `ingest_media_from_chat`, `get_publishing_policy`, `disable_direct_publishing`, draft versioning, previews, human approvals, and persistent scheduling.
-- **Native Chat Image Support:** Supports ChatGPT `_meta["openai/fileParams"]` (`imageFile`), HTTPS image URLs, Base64 payloads, magic-byte validation, automatic WebP-to-PNG conversion via `sharp`, and private S3/Backblaze B2 object storage.
+- **28 Authenticated MCP Tools:** Complete LinkedIn workflow over Streamable HTTP (`/mcp`) including `create_and_publish_post`, `ingest_media_from_chat`, `attach_media_to_draft` (replace, append, reorder, remove), `get_publishing_policy`, `disable_direct_publishing`, draft versioning, previews, human approvals, and persistent scheduling.
+- **Multi-Image LinkedIn Publishing (Up to 20 Images):** Official LinkedIn Posts `MultiImage` API (`content.multiImage.images`) supporting 2–20 ordered images per post (with optional `altText`) alongside single-image (`content.media.id`) and text-only posts, immutable `PublicationMediaSnapshot` history, and partial-failure rollback.
+- **Native Chat Multi-File & PDF Support:** Supports ChatGPT `_meta["openai/fileParams"]` (`imageFile` and `imageFiles`), batch `mediaItems`/`items`, HTTPS image URLs, Base64 payloads, WebP-to-PNG conversion via `sharp`, and Apache-2.0/MIT PDF-to-PNG page conversion via `pdfjs-dist` + `@napi-rs/canvas` (up to 20 pages, 25 MB max).
+- **Dashboard Multi-Image Editor:** Multi-file selection, drag-and-drop uploads, per-file progress, thumbnail previews, accessible Move Up / Move Down / Remove / Replace controls, and per-image alt-text editing.
 - **Configurable Publishing Modes:** New accounts default to **Review Mode** (per-post approval). Account owners can explicitly enable **Direct Publishing Mode** or **Draft-Only Mode** from `/account`—AI clients can inspect or revoke direct mode, never enable it.
 - **LinkedIn Little Text Integrity:** Escapes reserved LinkedIn Little Text delimiters in outgoing `commentary` payloads so multiline captions with URLs, parentheses, underscores, Unicode, and hashtags are preserved without silent truncation.
 - **Production OAuth 2.1 Security:** RS256 asymmetric JWT signing with `/.well-known/jwks.json`, PKCE `S256`, RFC 8707 `resource` audience binding, RFC 7591 DCR, CIMD, AES-256-GCM encrypted LinkedIn credentials, Argon2id user passwords, CSRF protection, and full account deletion.

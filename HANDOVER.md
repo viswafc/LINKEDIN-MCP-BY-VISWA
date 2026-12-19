@@ -1,42 +1,36 @@
 # HANDOVER — LINKEDIN MCP BY VISWA
 
-**Last Updated:** 2026-12-19T10:20:00+05:30  
-**Current Milestone:** v1.0.0 Official Public Launch & Production Release (`release/v1.0.0`)  
-**Current Objective:** Verify Playwright E2E, open PR for `release/v1.0.0 -> main`, verify GitHub CI, merge & deploy to Render, run live browser acceptance, and await owner `v1.0.0` tag approval  
-**Current Branch / Base Branch:** `release/v1.0.0` (branched from `main` @ `4a84eda`)  
-**Latest Local / Remote Commit:** Preparing `release/v1.0.0` PR (`npm run check` PASS: 26/26 files, 105/105 tests, 0 audit vulnerabilities)  
-**Working Tree Status:** `release/v1.0.0` ready for E2E & PR creation
+**Last Updated:** 2026-12-19T13:20:00+05:30  
+**Current Milestone:** v1.0.0 — Multi-Image Publishing, Stitch UI Redesign & Final Public Launch Acceptance (`feat/multi-image-launch-acceptance`)  
+**Current Objective:** Push PR for `feat/multi-image-launch-acceptance -> main`, verify all GitHub Actions CI checks (including Docker smoke check with `pdfjs-dist` + `@napi-rs/canvas`), merge into `main`, verify live Render deployment, and await owner approvals (`10`-image live post, Resend custom domain, Neon migration if not auto-applied, and `v1.0.0` tag).  
+**Current Branch / Base Branch:** `feat/multi-image-launch-acceptance` (branched from `main` @ `e3cff10`)  
+**Latest Local / Remote Commit:** Preparing PR for `feat/multi-image-launch-acceptance -> main`  
+**Working Tree Status:** Multi-image publishing (`20` images), PDF-to-PNG conversion (`pdfjs-dist` + `@napi-rs/canvas`), MCP `imageFiles`, dashboard multi-image UI, Google Stitch Editorial Crimson & Charcoal UI redesign, and live account-deletion verification implemented and tested.
 
 ---
 
 ## Implementation State
 
-- **Completed & Deployed Live on Render (`https://linkedin-mcp-by-viswa-api.onrender.com`):**
-  - Render Free web service `linkedin-mcp-by-viswa-api` (`srv-dchceh2vcj2c73albglg`) running `c54fa6d`, serving both the React web UI and `/api/v1/*` + `/mcp`.
-  - Neon Free PostgreSQL (`morning-dust-76631887`, `production` branch `br-little-frost-biwiho1b`, DB `linkedin_mcp`, PG `18.7`): all **7** Prisma migrations applied (`20261218000000_publishing_authorization_modes` latest) + `linkedin_mcp_app` least-privilege grants verified.
-  - Backblaze B2 private bucket `linkedin-mcp-by-viswa-media` (`eu-central-003`, SSE-B2, Object Lock disabled, `$0.00` free caps).
-  - Resend HTTPS API email delivery (`https://api.resend.com/emails` using `SMTP_PASS` key; bypasses Render Free SMTP port block).
-  - LinkedIn Developer App (`265243113`) callback `https://linkedin-mcp-by-viswa-api.onrender.com/api/v1/linkedin/oauth/callback` registered.
-  - Native ChatGPT image support (`_meta: { "openai/fileParams": ["imageFile"] }` on both `ingest_media_from_chat` and `create_and_publish_post`), safe HTTPS redirects, magic-byte validation, and `sharp` WebP -> PNG conversion.
-  - Configurable publishing authorization modes (`REVIEW` default, `DIRECT`, `DRAFT_ONLY`), `PATCH /api/v1/linkedin/accounts/:accountId/publishing-policy`, Account UI selector, `get_publishing_policy`, `disable_direct_publishing`, and unified `create_and_publish_post`.
-- **Root Cause Identified (2026-12-19):**
-  - Raw production `tools/list` on `https://linkedin-mcp-by-viswa-api.onrender.com/mcp` verified **`28` tools** with `imageFile` and `_meta: { "openai/fileParams": ["imageFile"] }` intact on both `ingest_media_from_chat` and `create_and_publish_post`.
-  - ChatGPT showing the old `base64Data`/`sourceUrl`-only schema is caused by **ChatGPT's cached connector schema**, not the deployed server.
-- **Pending Owner Verification:**
-  - Refresh (or remove and re-add) the `LINKEDIN MCP BY VISWA` connector in ChatGPT Settings -> Apps & Connectors.
-  - On `https://linkedin-mcp-by-viswa-api.onrender.com/account`, confirm LinkedIn is `CONNECTED` and set **AI Publishing Mode** to **Direct Publishing Mode** if one-step chat publishing is desired.
-  - Execute 1 real image post in ChatGPT and confirm the actual LinkedIn post URN/URL before tagging `v1.0.0`.
+- **Multi-Image & PDF Publishing:**
+  - Prisma schema & migration `20261219000000_multi_image_publishing` (`PostDraftVersionMedia`, `PublicationMediaSnapshot`, `Publication.*MediaCount`). Applied locally to `linkedin_mcp_dev` and `linkedin_mcp_test`. **Note for Production:** Render `render.yaml` / `Dockerfile` starts `node apps/api/dist/server.js` using `linkedin_mcp_app` (`DATABASE_URL`); apply `20261219000000_multi_image_publishing` to Neon production using `MIGRATE_DATABASE_URL` (`linkedin_mcp_migrator`) via `npx prisma migrate deploy` if not already run.
+  - LinkedIn provider supports `0`, `1` (`content.media`), and `2..20` (`content.multiImage.images`) with `altText` (`<= 1000` chars).
+  - `pdfjs-dist` + `@napi-rs/canvas` converts multi-page PDFs (up to `20` pages, `25 MB` max) to ordered PNGs.
+  - MCP `ingest_media_from_chat` & `create_and_publish_post` expose `_meta["openai/fileParams"]: ["imageFile", "imageFiles"]`.
+- **Stitch UI Redesign (`projects/3011535281919025251`):**
+  - Applied Editorial Crimson (`#780026`) & Verified Teal (`#006A63`) design system (`Outfit`, `Geist`, `Geist Mono`), dark mode (`#0B1322`), tactile 3D pill buttons, and Stitch visual assets (`/images/hero-architecture.png`, `/images/security-shield.png`).
+- **Remaining Public Launch Blockers (Owner Action Required):**
+  1. **Public Email Delivery:** Resend Free (`onboarding@resend.dev`) sandbox restricts delivery to the Resend account owner's email until a custom domain + SPF/DKIM/DMARC DNS records are verified and `EMAIL_FROM` is updated on Render.
+  2. **Neon Production Migration:** Apply `20261219000000_multi_image_publishing` via `DIRECT_DATABASE_URL` (`linkedin_mcp_migrator`) before testing multi-image in production.
+  3. **Live 10-Image Acceptance Post & `v1.0.0` Tag:** Awaiting explicit owner authorization after deployment.
 
 ---
 
 ## Verification & Runtime State
 
-- **Last Consolidated Check (`npm run check`):** PASS — `format:check`, `lint` (`0` errors), `typecheck` (`shared`, `api`, `web`), `vitest run` (**26/26 files, 104/104 tests**), and `npm run build`.
-- **Last Live Production Verification (`2026-12-19`, `task-4030`):**
-  - `tools/list` returned **28 tools** on `https://linkedin-mcp-by-viswa-api.onrender.com/mcp`.
-  - Verified live `ingest_media_from_chat` and `create_and_publish_post` include `imageFile` (`file_id`, `download_url`, `name?`, `mime_type?`) and `_meta: { "openai/fileParams": ["imageFile"] }`.
-  - Verified live `get_publishing_policy`, `disable_direct_publishing`, and `create_and_publish_post` are present; disposable test account deleted cleanly.
-- **Database Migration Status:** `7` migrations applied cleanly to `linkedin_mcp_dev`, `linkedin_mcp_test`, and Neon production `linkedin_mcp`.
-- **Current Safety Configuration:** `LINKEDIN_LIVE_PUBLISH_ENABLED=true` (enabled per explicit owner authorization on 2026-12-17); `DIRECT` mode requires explicit owner opt-in in `/account` and cannot be enabled by AI clients.
-- **Open Pull Requests:** None (PRs `#3`–`#13` merged into `main`).
-- **Recovery Instructions:** Read `HANDOVER.md` and `bible.md`, run `git status --short && npm run doctor`, and never expose secrets or reset uncommitted changes.
+- **Last Consolidated Verification (`task-5212` + `task-5185`):**
+  - `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run build`: **PASS**
+  - `npm run test:coverage`: **28/28 test files, 121/121 tests PASS**, global branch coverage `>= 85%`, statement coverage `>= 90%`.
+  - `npm audit --audit-level=high`: **0 vulnerabilities**.
+- **Live Account Deletion & LinkedIn OAuth (verified against `https://linkedin-mcp-by-viswa-api.onrender.com`):**
+  - `DELETE /api/v1/auth/account` with `Cookie`, `Origin`, refreshed `x-csrf-token`, and `{ password }` returned `200 { "status": "deleted" }`.
+  - `POST /api/v1/linkedin/connect` returned `200` with scopes `openid profile email w_member_social`.

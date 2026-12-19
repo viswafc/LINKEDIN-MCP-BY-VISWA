@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  LINKEDIN_MAX_IMAGES_PER_POST,
   LINKEDIN_POST_MAX_LENGTH,
   type ApprovalSummaryDto,
   type DraftSummaryDto,
@@ -15,6 +16,7 @@ import {
   createApproval,
   createDraft,
   deleteOrArchiveDraft,
+  ingestMediaBatch,
   listDrafts,
   listDraftVersions,
   listPublications,
@@ -23,6 +25,22 @@ import {
   revokeApproval,
   updateDraft,
 } from "../services/publishingApi.js";
+
+interface AttachedEditorMedia {
+  mediaAssetId: string;
+  fileName: string;
+  altText: string;
+  previewUrl?: string;
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
 
 interface PublishingPageProps {
   csrfToken: string;
@@ -38,6 +56,11 @@ export function PublishingPage({ csrfToken }: PublishingPageProps) {
   const [selectedAccountId, setSelectedAccountId] = useState("");
   const [text, setText] = useState("");
   const [visibility, setVisibility] = useState<PostVisibility>("PUBLIC");
+  const [attachedMedia, setAttachedMedia] = useState<AttachedEditorMedia[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const replaceIndexRef = useRef<number | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const [dirty, setDirty] = useState(false);
 
   const [preview, setPreview] = useState<PreviewResponseDto | null>(null);
@@ -78,6 +101,13 @@ export function PublishingPage({ csrfToken }: PublishingPageProps) {
     setSelectedAccountId(draft.linkedAccountId);
     setText(draft.currentVersion?.text ?? "");
     setVisibility(draft.currentVersion?.visibility ?? "PUBLIC");
+    setAttachedMedia(
+      (draft.currentVersion?.mediaAttachments ?? []).map((m, idx) => ({
+        mediaAssetId: m.mediaAssetId,
+        fileName: m.mediaAsset?.fileName ?? `Image ${idx + 1}`,
+        altText: m.altText ?? "",
+      })),
+    );
     setDirty(false);
     setPreview(null);
     setApproval(null);
@@ -93,10 +123,97 @@ export function PublishingPage({ csrfToken }: PublishingPageProps) {
     setSelectedDraft(null);
     setText("");
     setVisibility("PUBLIC");
+    setAttachedMedia([]);
     setDirty(false);
     setPreview(null);
     setApproval(null);
     setVersions([]);
+  }
+
+  async function handleFilesSelected(files: FileList | File[], replaceAtIndex?: number | null) {
+    if (!selectedAccountId) {
+      setError("Connect a LinkedIn account before uploading images or PDFs.");
+      return;
+    }
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    if (
+      replaceAtIndex === undefined &&
+      attachedMedia.length + list.length > LINKEDIN_MAX_IMAGES_PER_POST
+    ) {
+      setError(`Maximum ${LINKEDIN_MAX_IMAGES_PER_POST} images are supported per LinkedIn post.`);
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    const uploaded: AttachedEditorMedia[] = [];
+    try {
+      for (let i = 0; i < list.length; i += 1) {
+        const file = list[i]!;
+        setUploadProgress(`Uploading ${i + 1} of ${list.length}: ${file.name}`);
+        const base64Data = await readFileAsBase64(file);
+        const res = await ingestMediaBatch(csrfToken, {
+          linkedAccountId: selectedAccountId,
+          items: [
+            {
+              fileName: file.name,
+              mimeType: file.type || "image/png",
+              base64Data,
+              convertPdfToImages: true,
+            },
+          ],
+        });
+        const previewUrl =
+          file.type.startsWith("image/") && typeof URL.createObjectURL === "function"
+            ? URL.createObjectURL(file)
+            : undefined;
+        for (const item of res.assets) {
+          uploaded.push({
+            mediaAssetId: item.asset.id,
+            fileName: item.asset.fileName,
+            altText: item.altText ?? "",
+            ...(previewUrl && res.assets.length === 1 ? { previewUrl } : {}),
+          });
+        }
+      }
+
+      setAttachedMedia((prev) => {
+        if (replaceAtIndex !== undefined && replaceAtIndex !== null && uploaded[0]) {
+          const next = [...prev];
+          next.splice(replaceAtIndex, 1, ...uploaded);
+          return next.slice(0, LINKEDIN_MAX_IMAGES_PER_POST);
+        }
+        return [...prev, ...uploaded].slice(0, LINKEDIN_MAX_IMAGES_PER_POST);
+      });
+      setDirty(true);
+      setPreview(null);
+      setNotice(`Uploaded ${uploaded.length} image(s) ready for this draft.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload attachments");
+    } finally {
+      setUploadProgress(null);
+      setBusy(false);
+    }
+  }
+
+  function moveAttachment(index: number, delta: -1 | 1) {
+    setAttachedMedia((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(target, 0, moved!);
+      return next;
+    });
+    setDirty(true);
+    setPreview(null);
+  }
+
+  function removeAttachment(index: number) {
+    setAttachedMedia((prev) => prev.filter((_, idx) => idx !== index));
+    setDirty(true);
+    setPreview(null);
   }
 
   async function handleSaveDraft(e: React.FormEvent) {
@@ -108,15 +225,25 @@ export function PublishingPage({ csrfToken }: PublishingPageProps) {
     setBusy(true);
     setError(null);
     setNotice(null);
+    const mediaPayload = attachedMedia.map((m) => ({
+      mediaAssetId: m.mediaAssetId,
+      altText: m.altText.trim() || null,
+    }));
     try {
       const saved = selectedDraft
         ? await updateDraft(csrfToken, selectedDraft.id, {
             linkedAccountId: selectedAccountId,
             text,
             visibility,
+            mediaAttachments: mediaPayload,
             expectedVersionCount: selectedDraft.versionCount,
           })
-        : await createDraft(csrfToken, { linkedAccountId: selectedAccountId, text, visibility });
+        : await createDraft(csrfToken, {
+            linkedAccountId: selectedAccountId,
+            text,
+            visibility,
+            mediaAttachments: mediaPayload,
+          });
 
       setSelectedDraft(saved);
       setDirty(false);
@@ -373,6 +500,150 @@ export function PublishingPage({ csrfToken }: PublishingPageProps) {
               />
             </div>
 
+            <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700 dark:bg-slate-900/50">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    Images &amp; Certificate PDFs ({attachedMedia.length} /{" "}
+                    {LINKEDIN_MAX_IMAGES_PER_POST})
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Select or drop up to {LINKEDIN_MAX_IMAGES_PER_POST} images (PNG, JPEG, WebP,
+                    GIF) or PDFs (converted to ordered PNG pages).
+                  </p>
+                </div>
+                <label className="cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                  Add Images / PDFs
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                    className="sr-only"
+                    onChange={(e) => {
+                      if (e.target.files) void handleFilesSelected(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <input
+                  ref={replaceInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                  className="sr-only"
+                  onChange={(e) => {
+                    if (e.target.files) {
+                      void handleFilesSelected(e.target.files, replaceIndexRef.current);
+                    }
+                    replaceIndexRef.current = null;
+                    e.target.value = "";
+                  }}
+                />
+              </div>
+
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  if (e.dataTransfer.files.length > 0) {
+                    void handleFilesSelected(e.dataTransfer.files);
+                  }
+                }}
+                className={`rounded-md border border-dashed px-3 py-3 text-center text-xs ${
+                  isDragging
+                    ? "border-blue-600 bg-blue-50 text-blue-800"
+                    : "border-slate-300 text-slate-500"
+                }`}
+              >
+                {uploadProgress ?? "Drag and drop images or PDFs here"}
+              </div>
+
+              {attachedMedia.length > 0 && (
+                <ul className="space-y-2">
+                  {attachedMedia.map((item, idx) => (
+                    <li
+                      key={`${item.mediaAssetId}-${idx}`}
+                      className="flex flex-wrap items-center gap-3 rounded-md border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      {item.previewUrl ? (
+                        <img
+                          src={item.previewUrl}
+                          alt={item.altText || item.fileName}
+                          className="h-12 w-12 rounded object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-12 items-center justify-center rounded bg-slate-100 font-semibold text-slate-600">
+                          #{idx + 1}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="truncate font-medium text-slate-800 dark:text-slate-100">
+                          {idx + 1}. {item.fileName}
+                        </p>
+                        <input
+                          type="text"
+                          value={item.altText}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setAttachedMedia((prev) =>
+                              prev.map((m, i) => (i === idx ? { ...m, altText: val } : m)),
+                            );
+                            setDirty(true);
+                            setPreview(null);
+                          }}
+                          placeholder="Optional alt text for accessibility"
+                          aria-label={`Alt text for image ${idx + 1}`}
+                          className="w-full rounded border border-slate-200 px-2 py-1 text-xs"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveAttachment(idx, -1)}
+                          aria-label={`Move image ${idx + 1} up`}
+                          className="rounded border border-slate-300 px-2 py-1 disabled:opacity-40"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === attachedMedia.length - 1}
+                          onClick={() => moveAttachment(idx, 1)}
+                          aria-label={`Move image ${idx + 1} down`}
+                          className="rounded border border-slate-300 px-2 py-1 disabled:opacity-40"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            replaceIndexRef.current = idx;
+                            replaceInputRef.current?.click();
+                          }}
+                          className="rounded border border-slate-300 px-2 py-1"
+                        >
+                          Replace
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeAttachment(idx)}
+                          aria-label={`Remove image ${idx + 1}`}
+                          className="rounded border border-rose-200 px-2 py-1 text-rose-700"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
             <div className="flex flex-wrap gap-3">
               <button
                 type="submit"
@@ -424,6 +695,19 @@ export function PublishingPage({ csrfToken }: PublishingPageProps) {
           <pre className="mt-3 whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-900">
             {preview.text}
           </pre>
+          {(preview.mediaAssets?.length ?? 0) > 0 && (
+            <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+              <p className="font-semibold">Attached Images ({preview.mediaAssets.length}):</p>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-4">
+                {preview.mediaAssets.map((m, idx) => (
+                  <li key={`${m.mediaAssetId}-${idx}`}>
+                    {m.mediaAsset?.fileName ?? m.mediaAssetId}
+                    {m.altText ? ` — Alt: "${m.altText}"` : ""}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
           {preview.validation.errors.length > 0 && (
             <p className="mt-2 text-sm text-rose-700">{preview.validation.errors.join(" ")}</p>
           )}
@@ -508,6 +792,7 @@ export function PublishingPage({ csrfToken }: PublishingPageProps) {
                   </p>
                   <p className="text-xs text-slate-500">
                     {pub.visibility} · {new Date(pub.createdAt).toLocaleString()}
+                    {pub.submittedMediaCount > 0 ? ` · ${pub.submittedMediaCount} image(s)` : ""}
                     {pub.providerPostId ? ` · ID: ${pub.providerPostId}` : ""}
                   </p>
                 </div>

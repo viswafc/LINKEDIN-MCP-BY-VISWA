@@ -5,6 +5,10 @@ export const CURRENT_PHASE = "v1.0.0 — Production Release";
 export const MCP_TOOL_COUNT = 28;
 export const REPOSITORY_URL = "https://github.com/viswafc/LINKEDIN-MCP-BY-VISWA";
 export const LINKEDIN_POST_MAX_LENGTH = 3000;
+export const LINKEDIN_MAX_IMAGES_PER_POST = 20;
+export const LINKEDIN_MAX_ALT_TEXT_LENGTH = 1000;
+export const PDF_MAX_CONVERSION_PAGES = 20;
+export const PDF_MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 
 export const INFRASTRUCTURE_CAPABILITIES = [
   "rest-health-liveness",
@@ -22,6 +26,8 @@ export const INFRASTRUCTURE_CAPABILITIES = [
   "mcp-universal-tool-suite",
   "persistent-scheduling",
   "media-upload-pipeline",
+  "multi-image-publishing",
+  "pdf-to-image-conversion",
   "native-chat-image-ingestion",
   "operational-metrics",
   "webhook-email-adapter",
@@ -39,11 +45,15 @@ export const AI_CLIENT_SCOPES = [
 
 export const PLANNED_CAPABILITIES = [
   {
-    name: "Conversational LinkedIn Publishing (Text & Images)",
+    name: "Conversational LinkedIn Publishing (Text & Multi-Image up to 20)",
     phase: "Live",
     status: "live_verified",
   },
-  { name: "Native Chat Image Ingestion & WebP Conversion", phase: "Live", status: "live_verified" },
+  {
+    name: "Native Chat Image Ingestion, WebP & PDF-to-PNG Conversion",
+    phase: "Live",
+    status: "live_verified",
+  },
   { name: "Review, Direct & Draft-Only Authorization Modes", phase: "Live", status: "implemented" },
   { name: "Persistent Scheduling & Publication History", phase: "Live", status: "implemented" },
 ] as const;

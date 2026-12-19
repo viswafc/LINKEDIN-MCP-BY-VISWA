@@ -314,8 +314,8 @@ describe.skipIf(!testDbUrl)(
         const toolsRes = await client.listTools();
         const ingestTool = toolsRes.tools.find((t) => t.name === "ingest_media_from_chat");
         const unifiedTool = toolsRes.tools.find((t) => t.name === "create_and_publish_post");
-        expect(ingestTool?._meta).toEqual({ "openai/fileParams": ["imageFile"] });
-        expect(unifiedTool?._meta).toEqual({ "openai/fileParams": ["imageFile"] });
+        expect(ingestTool?._meta).toEqual({ "openai/fileParams": ["imageFile", "imageFiles"] });
+        expect(unifiedTool?._meta).toEqual({ "openai/fileParams": ["imageFile", "imageFiles"] });
 
         // 2. Default REVIEW mode requires human approval
         const reviewCall = await client.callTool({

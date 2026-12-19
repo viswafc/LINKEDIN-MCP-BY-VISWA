@@ -67,14 +67,10 @@ export function LandingPage({ onNavigate, isAuthenticated = false }: LandingPage
       {/* Hero Section */}
       <section
         id="product"
-        className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:p-10"
+        className="stitch-card relative overflow-hidden rounded-3xl border border-light-outline-variant bg-light-surface-container-lowest p-6 dark:border-dark-outline-variant dark:bg-dark-surface-container-low sm:p-10"
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:20px_20px] opacity-35 dark:bg-[radial-gradient(#1e293b_1px,transparent_1px)]"
-        />
         <div className="relative grid gap-8 lg:grid-cols-12 lg:items-center">
-          <div className="space-y-5 lg:col-span-7">
+          <div className="space-y-5 lg:col-span-6">
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge tone="neutral" label="Open Source · MIT License" />
               {state.kind === "ready" ? (
@@ -87,14 +83,12 @@ export function LandingPage({ onNavigate, isAuthenticated = false }: LandingPage
               )}
             </div>
 
-            <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-5xl">
+            <h1 className="font-headline text-3xl font-bold tracking-tight text-light-on-surface dark:text-dark-on-surface sm:text-5xl">
               Your LinkedIn. Your AI.{" "}
-              <span className="bg-gradient-to-r from-blue-600 to-blue-800 bg-clip-text text-transparent dark:from-blue-400 dark:to-cyan-300">
-                Your control.
-              </span>
+              <span className="text-light-primary dark:text-dark-primary">Your control.</span>
             </h1>
 
-            <p className="max-w-2xl text-base leading-relaxed text-slate-600 dark:text-slate-300 sm:text-lg">
+            <p className="max-w-2xl text-base leading-relaxed text-light-on-surface-variant dark:text-dark-on-surface-variant sm:text-lg">
               Create, refine, publish and schedule LinkedIn content directly from your favorite
               compatible AI assistant. Connect your LinkedIn account once, choose Review, Direct, or
               Draft-Only authorization, and retain full control over credentials and permissions.
@@ -104,7 +98,7 @@ export function LandingPage({ onNavigate, isAuthenticated = false }: LandingPage
               <button
                 type="button"
                 onClick={() => onNavigate?.("account")}
-                className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                className="stitch-btn-primary rounded-full bg-light-primary px-6 py-2.5 text-sm font-semibold text-light-on-primary transition-all hover:-translate-y-0.5 hover:bg-light-primary-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary dark:bg-dark-primary dark:text-dark-on-primary dark:hover:bg-dark-primary-container"
               >
                 {isAuthenticated ? "Open Dashboard" : "Get Started"}
               </button>
@@ -112,62 +106,54 @@ export function LandingPage({ onNavigate, isAuthenticated = false }: LandingPage
                 href={REPOSITORY_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:border-blue-600 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-blue-400"
+                className="rounded-full border border-light-outline-variant bg-light-surface-container-lowest px-6 py-2.5 text-sm font-semibold text-light-on-surface shadow-xs transition-all hover:-translate-y-0.5 hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface dark:hover:bg-dark-surface-container-high"
               >
                 View on GitHub
               </a>
             </div>
           </div>
 
-          {/* Lightweight Architecture & Illustrative Chat-to-Publish Preview */}
-          <div className="lg:col-span-5">
-            <div className="rounded-xl border border-slate-200 bg-slate-50/90 p-5 shadow-inner dark:border-slate-700 dark:bg-slate-950/80">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
-                <span className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+          {/* Stitch 3D Architecture Visual & Illustrative Chat-to-Publish Preview */}
+          <div className="space-y-4 lg:col-span-6">
+            <img
+              src="/images/hero-architecture.png"
+              alt="3D isometric illustration of AI assistant connected through Streamable HTTP MCP server to the official LinkedIn API"
+              className="h-56 w-full rounded-2xl border border-light-outline-variant object-cover shadow-sm dark:border-dark-outline-variant sm:h-64"
+            />
+            <div className="rounded-2xl border border-light-outline-variant bg-light-surface-container-low p-4 dark:border-dark-outline-variant dark:bg-dark-surface-container">
+              <div className="flex items-center justify-between border-b border-light-outline-variant pb-2.5 dark:border-dark-outline-variant">
+                <span className="text-xs font-semibold tracking-wider text-light-on-surface-variant uppercase dark:text-dark-on-surface-variant">
                   Illustrative Chat-to-Publish Flow
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-light-secondary dark:text-dark-secondary">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-light-secondary dark:bg-dark-secondary motion-reduce:animate-none" />
                   OAuth 2.1 + PKCE
                 </span>
               </div>
 
-              <div className="mt-4 space-y-3 text-xs">
-                <div className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-                  <p className="font-semibold text-slate-700 dark:text-slate-200">
-                    1. Compatible AI Assistant
+              <div className="mt-3 grid gap-2.5 text-xs sm:grid-cols-3">
+                <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest p-3 dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+                  <p className="font-semibold text-light-on-surface dark:text-dark-on-surface">
+                    1. AI Assistant
                   </p>
-                  <p className="mt-1 text-slate-600 dark:text-slate-400">
-                    &ldquo;Draft a LinkedIn post with this image and publish it.&rdquo;
-                  </p>
-                </div>
-                <div
-                  className="flex justify-center text-blue-600 dark:text-blue-400"
-                  aria-hidden="true"
-                >
-                  ↓
-                </div>
-                <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 dark:border-blue-900 dark:bg-blue-950/40">
-                  <p className="font-semibold text-blue-900 dark:text-blue-200">
-                    2. {APP_NAME} (`/mcp`)
-                  </p>
-                  <p className="mt-1 text-blue-800 dark:text-blue-300">
-                    Ingests image, converts WebP→PNG, checks stored policy (`REVIEW` / `DIRECT`),
-                    escapes Little Text delimiters, and enforces idempotency.
+                  <p className="mt-1 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    &ldquo;Draft &amp; publish with up to 20 images or PDF.&rdquo;
                   </p>
                 </div>
-                <div
-                  className="flex justify-center text-blue-600 dark:text-blue-400"
-                  aria-hidden="true"
-                >
-                  ↓
-                </div>
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/40">
-                  <p className="font-semibold text-emerald-900 dark:text-emerald-200">
-                    3. Official LinkedIn API Receipt
+                <div className="rounded-xl border border-light-primary/30 bg-light-surface-variant/60 p-3 dark:border-dark-primary/30 dark:bg-dark-surface-variant/40">
+                  <p className="font-semibold text-light-primary dark:text-dark-primary">
+                    2. {APP_NAME}
                   </p>
-                  <p className="mt-1 text-emerald-800 dark:text-emerald-300">
-                    Publishes with AES-256-GCM decrypted user token and returns post URN + URL.
+                  <p className="mt-1 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Converts WebP/PDF→PNG, enforces `REVIEW` / `DIRECT`, escapes delimiters.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-light-secondary/40 bg-light-secondary-container/40 p-3 dark:border-dark-secondary/40 dark:bg-dark-secondary-container/30">
+                  <p className="font-semibold text-light-secondary dark:text-dark-secondary">
+                    3. LinkedIn Receipt
+                  </p>
+                  <p className="mt-1 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    AES-256-GCM token publish returning post URN + URL.
                   </p>
                 </div>
               </div>
@@ -179,28 +165,31 @@ export function LandingPage({ onNavigate, isAuthenticated = false }: LandingPage
       {/* Live Service Status */}
       <section
         id="status"
-        className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+        className="stitch-card rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest p-6 dark:border-dark-outline-variant dark:bg-dark-surface-container-low"
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+            <h2 className="font-headline text-lg font-semibold text-light-on-surface dark:text-dark-on-surface">
               Live Service Status
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Real-time status reported by `/api/v1/system/info` and `/health/ready`.
             </p>
           </div>
           <button
             type="button"
             onClick={() => void loadStatus()}
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-blue-600 hover:text-blue-700 dark:border-slate-700 dark:text-slate-200"
+            className="rounded-full border border-light-outline-variant bg-light-surface-container-low px-4 py-1.5 text-xs font-semibold text-light-on-surface transition-all hover:-translate-y-0.5 hover:bg-light-surface-container dark:border-dark-outline-variant dark:bg-dark-surface-container dark:text-dark-on-surface"
           >
             Refresh
           </button>
         </div>
 
         {state.kind === "loading" && (
-          <p role="status" className="mt-4 text-sm text-slate-600 dark:text-slate-300">
+          <p
+            role="status"
+            className="mt-4 text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"
+          >
             Checking backend API and database readiness...
           </p>
         )}
@@ -208,7 +197,7 @@ export function LandingPage({ onNavigate, isAuthenticated = false }: LandingPage
         {state.kind === "error" && (
           <div
             role="alert"
-            className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200"
+            className="mt-4 rounded-xl border border-light-error/30 bg-light-error-container p-4 text-sm text-light-on-error-container dark:border-dark-error/40 dark:bg-dark-error-container dark:text-dark-on-error-container"
           >
             Backend unreachable: {state.message}
           </div>
@@ -216,19 +205,19 @@ export function LandingPage({ onNavigate, isAuthenticated = false }: LandingPage
 
         {state.kind === "ready" && (
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
-              <p className="text-xs font-medium text-slate-500 uppercase dark:text-slate-400">
+            <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-4 dark:border-dark-outline-variant dark:bg-dark-surface-container">
+              <p className="text-xs font-semibold text-light-on-surface-variant uppercase dark:text-dark-on-surface-variant">
                 API Server
               </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">
+              <p className="mt-1 font-mono text-sm font-semibold text-light-on-surface dark:text-dark-on-surface">
                 Connected (v{state.data.systemInfo.version})
               </p>
             </div>
-            <div className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
-              <p className="text-xs font-medium text-slate-500 uppercase dark:text-slate-400">
+            <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-4 dark:border-dark-outline-variant dark:bg-dark-surface-container">
+              <p className="text-xs font-semibold text-light-on-surface-variant uppercase dark:text-dark-on-surface-variant">
                 PostgreSQL
               </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">
+              <p className="mt-1 font-mono text-sm font-semibold text-light-secondary dark:text-dark-secondary">
                 {state.data.readiness.checks.database === "up"
                   ? "Ready"
                   : state.data.readiness.checks.database === "not_configured"
